@@ -1,0 +1,62 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}Settings{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><span class="bt-eyebrow">Bell Tower</span><h1 class="bt-h1">Settings</h1></div>
+{% if is_site_admin %}<div class="bt-actions"><button class="bt-cta" form="settings-form">Save changes</button></div>{% endif %}
+</header>
+{% if is_site_admin %}
+<form method="post" id="settings-form" action="{% url 'settings-action' 'save' %}" style="display:contents">{% csrf_token %}
+<section class="bt-card bt-setcard"><header><h2 class="bt-h2">Organization</h2><p>Shown in the sidebar and on the sign-in page.</p></header><div>
+<div class="bt-grid2"><label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" value="{{ org.name }}" maxlength="120" required></label>
+<label class="bt-field"><span class="bt-lab">Time zone</span><select class="bt-select" name="time_zone">{% for zone in zones %}<option{% if zone == org.time_zone %} selected{% endif %}>{{ zone }}</option>{% endfor %}</select></label></div>
+</div></section>
+<section class="bt-card bt-setcard"><header><h2 class="bt-h2">Archiving</h2><p>Finished work moves out of the way on its own. Nothing is deleted unless you say so.</p></header><div>
+<div class="bt-setting"><div><span>Archive a project after its event ends</span><small>Projects with no end date, and ones that start fresh each night, never archive themselves.</small></div><div class="bt-stepper"><button type="button" data-step="-1" aria-label="Fewer days">−</button><input type="hidden" name="archive_after_days" value="{{ org.archive_after_days }}" min="0" max="60"><output data-unit="day">{{ org.archive_after_days }} day{{ org.archive_after_days|pluralize }}</output><button type="button" data-step="1" aria-label="More days">+</button></div></div>
+<div class="bt-setting"><label for="s-done">Archive lists on their own when every task is done<small>After {{ org.archive_done_lists_days }} days with nothing left to do.</small></label><input type="checkbox" class="bt-tog" id="s-done" name="archive_done_lists" value="1"{% if org.archive_done_lists %} checked{% endif %}></div>
+<div class="bt-setting"><label for="s-delete">Delete archived projects for good<small>After they've been archived for {{ org.delete_archived_days }} days. Off keeps them forever.</small></label><input type="checkbox" class="bt-tog" id="s-delete" name="delete_archived" value="1"{% if org.delete_archived %} checked{% endif %}></div>
+</div></section>
+<section class="bt-card bt-setcard"><header><h2 class="bt-h2">Section templates</h2><p>Offered when someone turns on sections for a new list. Separate the section names with a slash.</p></header><div>
+{% for t in templates %}<label class="bt-drag">{% icon 'grip' 16 %}<span class="sr">Sections</span><input name="template-{{ t.pk }}" value="{{ t.label }}" aria-label="Sections of template {{ forloop.counter }} (empty removes it)"></label>{% endfor %}
+<label class="bt-drag">{% icon 'plus' 16 %}<input name="template-new" placeholder="Add a template: Before / During / After" aria-label="New template"></label>
+<p class="bt-xs bt-muted">Clear a line and save to remove that template.</p>
+</div></section>
+<section class="bt-card bt-setcard"><header><h2 class="bt-h2">Pagers</h2><p>What a pager starts with when it's first paired. Each pager can be changed on its own afterwards.</p></header><div>
+<div class="bt-grid2"><label class="bt-field"><span class="bt-lab">Tasks per screen</span><select class="bt-select" name="pager_per_screen">{% for n in per_screen_choices %}<option value="{{ n }}"{% if n == org.pager_per_screen %} selected{% endif %}>{{ n }}</option>{% endfor %}</select></label>
+<label class="bt-field"><span class="bt-lab">Default jingle</span><select class="bt-select" name="default_jingle">{% for j in jingles %}<option value="{{ j.pk }}"{% if j.pk == default_jingle.pk %} selected{% endif %}>{{ j.name }}</option>{% endfor %}</select></label></div>
+<div class="bt-setting"><label for="s-buzz">Buzz when a new task arrives</label><input type="checkbox" class="bt-tog" id="s-buzz" name="pager_buzz_new" value="1"{% if org.pager_buzz_new %} checked{% endif %}></div>
+<div class="bt-setting"><label for="s-who">Show who a task is for</label><input type="checkbox" class="bt-tog" id="s-who" name="pager_show_assignee" value="1"{% if org.pager_show_assignee %} checked{% endif %}></div>
+</div></section>
+</form>
+<section class="bt-card bt-setcard" id="people"><header><h2 class="bt-h2">People</h2><p><b>Admins</b> do everything, including these settings. <b>Planners</b> see and manage every project, list and pager. <b>Members</b> see only the lists shared with them.</p><button class="bt-soft" data-open="invite" style="align-self:flex-start">{% icon 'plus' 16 %}Invite someone</button></header><div style="gap:4px">
+{% for person in people %}<div class="bt-person">{% avatar person 36 %}<span class="bt-person-text"><b>{{ person|person }}{% if person.pk == user.pk %} (you){% endif %}</b><span>{{ person.email|default:person.username }}</span></span>
+<form method="post" action="{% url 'settings-action' 'role' %}" data-live class="bt-pick" role="group" aria-label="Role of {{ person|person }}">{% csrf_token %}<input type="hidden" name="user" value="{{ person.pk }}">{% for value, label in roles %}<label><input type="radio" name="role" value="{{ value }}" data-autosubmit{% if person.role == value %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</form>
+<details class="bt-menu"><summary class="bt-soft icon" aria-label="More for {{ person|person }}">{% icon 'more' 18 %}</summary><div class="bt-menu-items">
+<form method="post" action="{% url 'settings-action' 'reset-password' %}" data-confirm="Give {{ person|person }} a new temporary password? Their current one stops working.">{% csrf_token %}<input type="hidden" name="user" value="{{ person.pk }}"><button>Reset password</button></form>
+{% if person.pk != user.pk %}<form method="post" action="{% url 'settings-action' 'remove-person' %}" data-confirm="Stop {{ person|person }} from signing in? Their tasks and comments stay.">{% csrf_token %}<input type="hidden" name="user" value="{{ person.pk }}"><button class="bt-danger">Remove</button></form>{% endif %}
+</div></details></div>{% endfor %}
+</div></section>
+<dialog class="bt-dialog" id="invite" aria-labelledby="invite-title"><form method="post" action="{% url 'settings-action' 'invite' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">People</span><h2 id="invite-title">Invite someone</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">Bell Tower doesn't send email. You get a temporary password to pass on; they can change it in Settings.{% if sso_enabled %} People who sign in with {{ sso_provider_name }} don't need inviting.{% endif %}</p>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="full_name" maxlength="200" required autofocus></label>
+<label class="bt-field"><span class="bt-lab">Email</span><input class="bt-input" type="email" name="email" required></label>
+<div class="bt-field"><span class="bt-lab">Role</span><div class="bt-pick">{% for value, label in roles %}<label><input type="radio" name="role" value="{{ value }}"{% if value == 'member' %} checked{% endif %}><span>{{ label }}</span></label>{% endfor %}</div></div>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Invite</button></div>
+</form></dialog>
+{% endif %}
+<section class="bt-card bt-setcard" id="you"><header><h2 class="bt-h2">Your account</h2><p>{{ user|person }} · {{ role_label }}{% if user.email %}<br>{{ user.email }}{% endif %}</p></header><div>
+<form method="post" action="{% url 'settings-action' 'password' %}" style="display:flex;flex-direction:column;gap:12px">{% csrf_token %}
+<div class="bt-grid2">{% if has_password %}<label class="bt-field"><span class="bt-lab">Current password</span><input class="bt-input" type="password" name="current" autocomplete="current-password" required></label>{% endif %}
+<label class="bt-field"><span class="bt-lab">New password</span><input class="bt-input" type="password" name="new" autocomplete="new-password" required minlength="8"></label></div>
+<button class="bt-soft" style="align-self:flex-start">{% if has_password %}Change password{% else %}Set a password{% endif %}</button></form>
+<div class="bt-field"><span class="bt-lab">Personal token</span>
+<p class="bt-small bt-muted">For the REST API and for AI assistants (MCP). It acts as you. MCP address: <code class="bt-mono" style="user-select:all">{{ mcp_url }}</code></p>
+{% if token %}<div class="bt-endpoint bt-mono"><span style="user-select:all">{{ token.key }}</span></div>{% endif %}
+<form method="post" action="{% url 'settings-action' 'token' %}"{% if token %} data-confirm="Make a new token? Anything using the old one stops working."{% endif %}>{% csrf_token %}<button class="bt-soft">{% icon 'key' 16 %}{% if token %}Make a new token{% else %}Make a token{% endif %}</button></form></div>
+{% if my_keys and not is_site_admin %}<div class="bt-field"><span class="bt-lab">Apps connected as you</span>
+{% for key in my_keys %}<div class="bt-keyrow"><span class="bt-listrow-text" style="flex:1"><b>{{ key.name }}</b><span>{% if key.last_used_at %}Used {{ key.last_used_at|ago|lower }}{% else %}Never used{% endif %}</span></span><form method="post" action="{% url 'settings-action' 'revoke-key' %}">{% csrf_token %}<input type="hidden" name="key" value="{{ key.pk }}"><button class="bt-soft">Disconnect</button></form></div>{% endfor %}</div>{% endif %}
+<form method="post" action="{% url 'logout' %}" class="bt-phone-only">{% csrf_token %}<button class="bt-soft">{% icon 'sign-out' 16 %}Sign out</button></form>
+<p class="bt-xs bt-muted">Bell Tower v{{ version }} · Part of Hamlet</p>
+</div></section>
+{% endblock %}

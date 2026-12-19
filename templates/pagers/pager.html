@@ -1,0 +1,74 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}{{ pager.name }}{% endblock %}
+{% block main %}
+<form method="post" id="pager-form" style="display:contents">{% csrf_token %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><a class="bt-back" href="{% url 'pagers' %}">{% icon 'chevron-left' 16 %}Pagers</a><span class="bt-eyebrow">Pager settings</span>
+<input class="bt-titlebox bt-h1" style="font-size:40px;margin-left:-6px" name="name" value="{{ pager.name }}" maxlength="80" aria-label="Pager name" required>
+<p class="bt-meta">{{ pager.model }} · {% if pager.is_online %}Online{% if pager.battery is not None %} · {{ pager.battery }}%{% endif %}{% elif pager.last_seen_at %}Offline since {{ pager.last_seen_at|since }}{% else %}Hasn't checked in yet{% endif %}</p></div>
+<div class="bt-actions"><button class="bt-ghost" form="buzz-form">{% icon 'bolt' 18 %}Test buzz</button><button class="bt-cta">Save</button></div>
+</header>
+<div class="bt-cols">
+<div class="bt-col-main">
+<section class="bt-card bt-pad"><h2 class="bt-h2">What it follows</h2>
+<div class="bt-choice" role="radiogroup" aria-label="What it follows">
+<label><input type="radio" name="follow" value="list" data-follow{% if pager.follow == 'list' %} checked{% endif %}><span><b>A list</b><small>Every open task in one list</small></span></label>
+<label><input type="radio" name="follow" value="section" data-follow{% if pager.follow == 'section' %} checked{% endif %}><span><b>One section</b><small>Just one stage of a list</small></span></label>
+<label><input type="radio" name="follow" value="person" data-follow{% if pager.follow == 'person' %} checked{% endif %}><span><b>One person</b><small>Whatever is assigned to them</small></span></label>
+</div>
+{% if not pager.is_following %}<p class="bt-note">{% icon 'pager' 18 %}<span>The screen stays blank until you pick something and save.</span></p>{% endif %}
+<div class="bt-grid2">
+<label class="bt-field" data-follow-for="list" hidden><span class="bt-lab">List</span><select class="bt-select" name="follow_list">{% for l in lists %}<option value="{{ l.pk }}"{% if l.pk == pager.follow_list_id %} selected{% endif %}>{% if l.project %}{{ l.project.name }} › {% endif %}{{ l.name }}</option>{% endfor %}</select></label>
+<label class="bt-field" data-follow-for="section" hidden><span class="bt-lab">Section</span><select class="bt-select" name="follow_section">{% for s in sections %}<option value="{{ s.pk }}"{% if s.pk == pager.follow_section_id %} selected{% endif %}>{% if s.list.project %}{{ s.list.project.name }} › {% endif %}{{ s.list.name }} › {{ s.name }}</option>{% empty %}<option value="">No list has sections yet</option>{% endfor %}</select></label>
+<label class="bt-field" data-follow-for="person" hidden><span class="bt-lab">Person</span><select class="bt-select" name="follow_user">{% for person in people %}<option value="{{ person.pk }}"{% if person.pk == pager.follow_user_id %} selected{% endif %}>{{ person|person }}</option>{% endfor %}</select></label>
+<label class="bt-field" data-follow-for="person" hidden><span class="bt-lab">Their tasks in</span><select class="bt-select" name="follow_project"><option value="">Everywhere</option>{% for p in projects %}<option value="{{ p.pk }}"{% if p.pk == pager.follow_project_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>
+</div>
+</section>
+<section class="bt-card bt-pad"><h2 class="bt-h2">On the screen</h2>
+<div class="bt-grid2">
+<label class="bt-field"><span class="bt-lab">Order</span><select class="bt-select" name="order">{% for value, label in pager.ORDERS %}<option value="{{ value }}"{% if value == pager.order %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+<label class="bt-field"><span class="bt-lab">Show at most</span><select class="bt-select" name="per_screen">{% for n in per_screen_choices %}<option value="{{ n }}"{% if n == pager.per_screen %} selected{% endif %}>{{ n }} task{{ n|pluralize }} per screen</option>{% endfor %}</select></label>
+</div>
+<div class="bt-setting"><label for="p-nodue">Include tasks with no due time</label><input type="checkbox" class="bt-tog" id="p-nodue" name="include_no_due" value="1"{% if pager.include_no_due %} checked{% endif %}></div>
+<div class="bt-setting"><label for="p-who">Show who a task is for</label><input type="checkbox" class="bt-tog" id="p-who" name="show_assignee" value="1"{% if pager.show_assignee %} checked{% endif %}></div>
+<div class="bt-setting"><label for="p-check">Let the pager check tasks off<small>Holding the middle button marks the task done, not just acknowledged.</small></label><input type="checkbox" class="bt-tog" id="p-check" name="allow_check_off" value="1"{% if pager.allow_check_off %} checked{% endif %}></div>
+</section>
+<section class="bt-card bt-pad"><div class="bt-subhead"><h2 class="bt-h2">Sounds</h2><a class="bt-link" href="{% url 'jingles' %}">Edit jingles</a></div>
+{% include 'pagers/_sound.html' with key='new_task' title='New task' help='When a task lands on this pager' selected=pager.new_task_jingle_id on=pager.new_task_on %}
+{% include 'pagers/_sound.html' with key='overdue' title='Task is overdue' help='When a due time passes and the task is still open' selected=pager.overdue_jingle_id on=pager.overdue_on %}
+{% include 'pagers/_sound.html' with key='reminder' title='Reminder' help='15 minutes before a task is due' selected=pager.reminder_jingle_id on=pager.reminder_on %}
+</section>
+<section class="bt-card bt-pad">
+<div class="bt-setting"><label for="p-quiet"><span class="bt-h2">Quiet hours</span><small>The screen keeps updating; the buzzer stays quiet.</small></label><input type="checkbox" class="bt-tog" id="p-quiet" name="quiet_on" value="1" data-show="#quiet-box"{% if pager.quiet_on %} checked{% endif %}></div>
+<div id="quiet-box" style="display:flex;flex-direction:column;gap:14px"{% if not pager.quiet_on %} hidden{% endif %}>
+{% for period in periods %}<div class="bt-quiet">
+<div class="bt-grid2"><label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input white" name="period-{{ period.pk }}-name" value="{{ period.name }}" maxlength="60"></label>
+<label class="bt-field"><span class="bt-lab">From</span><input class="bt-input white" type="time" name="period-{{ period.pk }}-start" value="{{ period.start|time:'H:i' }}"></label>
+<label class="bt-field"><span class="bt-lab">Until</span><input class="bt-input white" type="time" name="period-{{ period.pk }}-end" value="{{ period.end|time:'H:i' }}"></label></div>
+<div class="bt-field"><span class="bt-lab">Days</span><div class="bt-days">{% for n, day in days %}<label><input type="checkbox" name="period-{{ period.pk }}-days" value="{{ n }}"{% if n in period.days %} checked{% endif %}><span>{{ day }}</span></label>{% endfor %}</div></div>
+<div class="bt-subhead"><span class="bt-small bt-muted" style="font-weight:400">{{ period.summary }}</span><button class="bt-link" name="remove_period" value="{{ period.pk }}">Remove</button></div>
+</div>{% endfor %}
+<button class="bt-soft" name="add_period" value="1" style="align-self:flex-start">{% icon 'plus' 16 %}Add a quiet period</button>
+<div class="bt-field"><span class="bt-lab">During quiet hours</span><div class="bt-pick">{% for value, label in pager.QUIET_MODES %}<label><input type="radio" name="quiet_mode" value="{{ value }}"{% if value == pager.quiet_mode %} checked{% endif %}><span style="padding:10px 16px;font-size:14px">{{ label }}</span></label>{% endfor %}</div></div>
+</div>
+</section>
+</div>
+<aside class="bt-col-side">
+<section class="bt-card bt-pad"><h2 class="bt-h2">On the pager</h2>
+{% include 'pagers/_screen.html' with big=True %}
+<p class="bt-small bt-muted">Left and right buttons scroll; the middle button acknowledges.</p></section>
+<section class="bt-card bt-pad"><h2 class="bt-h2">Device</h2>
+<div class="bt-kv"><span>Checks in</span><label><span class="sr">Seconds between check-ins</span>every <input class="bt-plain" style="width:56px;margin:0;text-align:right" type="number" name="check_in_seconds" min="10" max="600" value="{{ pager.check_in_seconds }}"> s</label></div>
+<div class="bt-kv"><span>Buzzer</span><select class="bt-plain" name="buzzer" aria-label="Buzzer" style="margin:0">{% for value, label in pager.BUZZERS %}<option value="{{ value }}"{% if value == pager.buzzer %} selected{% endif %}>{{ label }}</option>{% endfor %}</select></div>
+<div class="bt-kv"><span>Firmware</span><b>{{ pager.firmware|default:"Unknown" }}</b></div>
+<div class="bt-endpoint bt-mono"><b>GET</b><span>{{ tasks_url }}</span></div>
+<p class="bt-xs bt-muted">The pager asks this address with its key. An admin's or planner's API key can read it too.</p>
+<div class="bt-actions"><button class="bt-soft" form="key-form">{% icon 'key' 16 %}New device key</button><button class="bt-soft bt-danger" form="unpair-form">Unpair this pager</button></div>
+</section>
+</aside>
+</div>
+</form>
+<form method="post" id="buzz-form" action="{% url 'pager-action' pager.slug 'buzz' %}" data-live>{% csrf_token %}</form>
+<form method="post" id="key-form" action="{% url 'pager-action' pager.slug 'key' %}" data-confirm="Make a new key for {{ pager.name }}? The pager stops working until the new key is on it.">{% csrf_token %}</form>
+<form method="post" id="unpair-form" action="{% url 'pager-action' pager.slug 'unpair' %}" data-confirm="Unpair {{ pager.name }}? It stops showing tasks until it's paired again.">{% csrf_token %}</form>
+{% endblock %}

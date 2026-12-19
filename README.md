@@ -1,121 +1,199 @@
-# Belltower
+# Bell Tower
 
-A small, API-first shared to-do list for events. **Lists** hold **tasks**; tasks can have
-subtasks and an optional expiration time. Old completed tasks, expired tasks and lists
-that sit empty are cleaned up automatically.
+Shared to-do lists for events, with pagers. Part of Hamlet.
+
+**Project → Lists → Sections (optional) → Tasks.** A project groups every list for one
+event or job; a list can also stand on its own. Who sees a list, and which pager follows
+it, is decided per list. Tasks have an assignee, a due time, notes, subtasks, comments, a
+tag and a note of where they came from. Other Hamlet apps (Town Hall, Pavilion) send
+their tasks here through the API, and small devices called pagers show and buzz for them.
 
 ## Running it
 
 ```sh
 python -m venv .venv
-.venv/Scripts/pip install -r requirements.txt     # .venv/bin/pip on macOS/Linux
+.venv/bin/pip install -r requirements.txt          # .venv/Scripts/pip on Windows
 python manage.py migrate
-python manage.py createsuperuser
+python manage.py createsuperuser                   # the first admin
 python manage.py runserver                         # web UI + API + MCP
-python manage.py runscheduler                      # cleanup loop (separate process)
+python manage.py runscheduler                      # housekeeping loop (separate process)
+python manage.py test
 ```
 
-`runscheduler --once` runs one cleanup pass and exits, if you'd rather drive it from cron.
+`runscheduler --once` runs one housekeeping pass and exits, if you'd rather drive it from
+cron. In production, run `python manage.py collectstatic` at build time (`nixpacks.toml`
+does); WhiteNoise serves the files.
 
-## Interfaces
+## The screens
 
 | Path | What |
 | --- | --- |
-| `/` | Minimal web UI (lists, tasks, account/API token) |
-| `/api/lists/`, `/api/tasks/` | REST API (browsable when logged in) |
-| `/api/auth/token/` | `POST username` + `password` → API token |
-| `/mcp` | MCP server for AI agents (Streamable HTTP) |
+| `/` | My tasks: what's assigned to you, by project or by date |
+| `/projects/` | Projects and lists: search, filter by where they came from, archived ones |
+| `/projects/<id>/` | A project: its lists, pagers and activity |
+| `/lists/<id>/` | A list, with or without sections |
+| `/tasks/<id>/` | A task: assignee, due, section, tag, subtasks, notes, comments, send to pager |
+| `/pagers/`, `/pagers/<slug>/`, `/pagers/jingles/` | Pagers, one pager's settings, the jingle editor (admins and planners) |
+| `/apps/` | Connected apps, API keys and recent calls (admins) |
+| `/settings/` | Organization, archiving, section templates, pager defaults, people (admins); your own password and token (everyone) |
 | `/admin/` | Django admin |
 
-API clients, devices and agents authenticate with `Authorization: Bearer <token>`. Get a
-token from the account page in the UI or from `/api/auth/token/`.
+## Who can do what
 
-Task filters: `?list=<id>`, `?active=true` (not completed, not expired),
-`?completed=true|false`, `?since=<ISO datetime>` (created after — useful for polling).
+Across the organization (Settings › People):
 
-Users only see lists they're a member of. Creating a list makes you a member; pass
-`users` (usernames) to add others.
+- **Admins** do everything, including Settings, Connected apps and people. An admin is a
+  Django staff user; `createsuperuser` makes the first one.
+- **Planners** see and manage every project, list and pager.
+- **Members** see only the lists shared with them. Anyone can make a list of their own.
 
-**Roles.** A list's members can see its tasks, complete them and take them on (set
-`assignee` to themselves, or clear it). Its **admins** (`admins`, always also members; the
-creator is one) can also add, edit, delete and assign tasks to any member, and manage the
-list and its members. The rules live in `tasks/permissions.py` and apply to the API, the
-web UI and MCP. `is_admin` on a list says whether you are one. Lists that existed before
-roles were added made all their members admins.
+Inside a list, members see its tasks, check them off, comment, and take a task on (or let
+go of one they hold). People with "Can edit" on a list, and all admins and planners, also
+add, change, assign and delete tasks, and manage the list, its sections and who it's
+shared with. The rules live in `tasks/permissions.py` and apply to the web UI, the API
+and MCP alike.
 
-**Sharing by email.** `POST /api/lists/<id>/members/` with `email` (or `username`) and
-`admin` adds someone or changes their role; no matching account gives 404.
-`DELETE /api/lists/<id>/members/<username>/` removes them (their tasks are unassigned).
-You can't demote or remove yourself this way. `members` on a list gives each member's
-username, name, email and role. Filter tasks with `?assignee=me|none|<username>`.
+## Housekeeping
 
-**Merging and moving.** `POST /api/lists/<id>/merge/` with `list` (and optionally `name`)
-folds another list's tasks, members and admins into this one, names it "This & Other" and
-deletes the other; you must be an admin of both. PATCHing a task's `list` moves it with
-its subtasks (a subtask moved alone drops its parent; assignees who aren't members of the
-new list are unassigned). Admins can also rename and merge from a list's page in the web
-UI; MCP has `merge_lists` and `move_task`.
+`runscheduler` does this every few minutes (Settings › Archiving):
 
-`GET /api/users/?search=` lists active usernames (for sharing pickers). Lists created with
-`persistent: true` are never cleaned up automatically (they stay when empty and keep their
-completed and expired tasks); apps use this for long-lived lists such as event planning.
+- A project archives itself a number of days (2 unless changed) after its end date.
+  Projects with no dates never do.
+- A list on its own archives once every task in it has been done for 7 days (lists made
+  with `persistent: true` never do).
+- Projects marked "start fresh each night" (daily checklists) get every task un-checked
+  overnight, and never archive themselves.
+- Archived projects and lists can be restored from the Projects page. Nothing is deleted
+  unless "Delete archived projects for good" is switched on.
 
-### Connecting an app (Town Hall)
+## REST API
+
+Send `Authorization: Bearer <key>`. A key is a personal token (Settings › Your account,
+or `POST /api/auth/token/` with `username` and `password`), a key made on the Connected
+apps page, or one an app got by connecting (below). The API is browsable at `/api/` when
+signed in.
+
+| Path | What |
+| --- | --- |
+| `/api/projects/` | Projects. `?archived=true` for archived ones. `POST …/<id>/archive/`, `…/restore/` |
+| `/api/lists/` | Lists. `?project=<id>`, `?archived=true`. `POST …/<id>/members/`, `…/merge/` |
+| `/api/sections/` | Sections of lists |
+| `/api/tasks/` | Tasks. `GET`/`POST …/<id>/comments/`, `POST …/<id>/page/` (send to pager) |
+| `/api/users/?search=` | Active usernames, for sharing pickers |
+| `/api/me/` | Who the key acts as |
+
+**Projects.** Create with `name` and optionally `starts_on`, `ends_on`, `location`,
+`schedule_note`, `resets_nightly`, `source_label`, `source_url`, and `lists`: lists to
+make inside it in one go, each with `name`, `kind` (`list`, `planning` or `role`),
+`sections` (names), `users`, `admins`, `source_label`, `source_url`. A project made with
+an app's key shows as coming from that app.
+
+**Lists.** `project` is optional. `users` and `admins` are usernames. `members` gives
+each member's username, name, email and role; `is_admin` says whether you can manage the
+list. `POST /api/lists/<id>/members/` with `email` (or `username`) and `admin` adds
+someone or changes their role; `DELETE /api/lists/<id>/members/<username>/` removes them.
+`POST /api/lists/<id>/merge/` with `list` folds another list into this one.
+
+**Tasks.** Fields: `title`, `description` (notes), `completed`, `due_at`, `all_day` (due
+on that day rather than at that time), `list`, `section`, `parent` (makes it a subtask),
+`position`, `tag`, `assignee` (username). Read-only: `is_overdue`, `came_from`,
+`paged_at`, `subtasks`, `completed_at`. Changing `list` moves a task with its subtasks.
+Filters: `?list=`, `?project=`, `?section=`, `?completed=true|false`, `?active=true`
+(open, in lists that aren't archived), `?overdue=true`, `?assignee=me|none|<username>`,
+`?since=<ISO datetime>` (created after).
+
+### Changes from the earlier API
+
+- `expires_at` on tasks is now `due_at`. Tasks are no longer deleted when that time
+  passes; they show as overdue.
+- Completed tasks and empty lists are no longer deleted after a while. Finished things
+  are archived (see Housekeeping), and the `BELLTOWER_*_RETENTION_MINUTES` settings are
+  gone.
+- Admins and planners see every list, not only the ones they're a member of.
+- List responses have new fields (`project`, `kind`, `sections`, `archived`, counts).
+
+### Connecting an app
 
 Apps get an API key through a small OAuth-style handshake instead of copy-pasted tokens
 (details in `accounts/connect.py`):
 
 1. `GET /.well-known/belltower` returns the endpoints.
 2. The app sends the browser to `/connect/authorize/?client_name=…&redirect_uri=…&state=…`;
-   the user signs in and approves (always asked, even when already signed in).
-3. Belltower redirects to `redirect_uri?code=…&state=…` (or `?error=access_denied`).
+   the person signs in and approves (always asked, even when already signed in).
+3. Bell Tower redirects to `redirect_uri?code=…&state=…` (or `?error=access_denied`).
 4. The app POSTs `code` + `redirect_uri` to `/connect/token/` and gets `{"api_key", "username"}`.
    Codes last five minutes and work once.
 
-Each app gets its own key (only a hash is stored). Users disconnect apps under
-**Connected apps** on the account page; an app can revoke its own key with
-`POST /api/connect/revoke/`.
+The app then acts as the person who approved it. On **Connected apps** an admin can
+switch off parts of that per app (create projects and lists, add and remove people,
+archive projects, reset lists on a schedule), disconnect it, and see its recent calls. An
+app can revoke its own key with `POST /api/connect/revoke/`.
 
-**Accounts for an app's people.** If the connected account is **staff**, the app can
-also link its users to Belltower accounts (`POST /api/users/link/` with `email`: finds
-the account with that email or creates one without a password) and hand them one-time
-sign-in links (`POST /api/users/<username>/login-link/` with `next`, a path). Links
-last two minutes, work once, and are never issued for staff or superusers. `GET /api/me/`
-says who a key acts as and whether it's staff. See `accounts/provisioning.py`.
+**Accounts for an app's people.** If the connected account is an admin, the app can also
+link its users to Bell Tower accounts (`POST /api/users/link/` with `email`: finds the
+account with that email or creates one without a password) and hand them one-time sign-in
+links (`POST /api/users/<username>/login-link/` with `next`, a path). Links last two
+minutes, work once, and are never issued for admins. See `accounts/provisioning.py`.
 
 Session and CSRF cookies are named `belltower_sessionid` / `belltower_csrftoken`, so
-running Belltower next to another Django app on the same host (e.g. Town Hall on
-`:8000`, Belltower on `:8001`) doesn't sign you out of the other one.
+running Bell Tower next to another Django app on the same host doesn't sign you out of
+the other one.
 
-### Connecting an AI agent
+## Pagers
+
+A pager is a small device (for example an ESP32 with a screen, three buttons and a
+buzzer). Each one follows a list, one section of a list, or one person's tasks. Its
+settings page decides what's on the screen, which jingle plays for a new task, an overdue
+task and a reminder, and its quiet hours. **The firmware isn't in this repository yet**;
+this is the server side it will talk to (`pagers/api.py`):
+
+| Call | What |
+| --- | --- |
+| `POST /api/pagers/pair` | A new pager sends `model`, `buzzer` (`passive` or `active`), `firmware`; gets a six-digit `code` to show and a `device_secret` |
+| `POST /api/pagers/pair/claim` | With `device_secret`: `202` until someone types the code on the Pagers page, then once `200` with `slug`, `token`, `tasks_url`, `ack_url` |
+| `GET /api/pagers/<slug>/tasks` | What to draw (`pager`, `tasks`, `open`, `quiet`) and which `sounds` to play now. Optional `?battery=92&firmware=0.3.1` |
+| `POST /api/pagers/<slug>/ack` | The middle button: `{"task": 12}` acknowledges; with `"done": true` (and "Let the pager check tasks off" on) marks it done |
+
+The pager sends `Authorization: Bearer <token>`. Each sound is sent once per task. During
+quiet hours sounds wait, except overdue ones if the pager allows them. A jingle is 16
+steps of one note each; a passive buzzer gets
+`{"type": "tones", "notes": [[hz, ms], …]}` (0 Hz is a rest) and an active buzzer, which
+can only beep, gets `{"type": "beeps", "pattern": [ms, -ms, …]}` (negative is silence).
+An admin's or planner's API key can read the tasks address too (for a kitchen display,
+say) without using up the pager's sounds. "Add pager" on the Pagers page makes a pager
+with a device key by hand, for testing without pairing.
+
+## Connecting an AI agent
 
 ```sh
 claude mcp add --transport http belltower http://localhost:8000/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Tools: `list_lists`, `create_list`, `rename_list`, `delete_list`, `list_tasks`,
-`create_task`, `update_task`, `complete_task`, `delete_task`.
+Tools: `list_projects`, `create_project`, `archive_project`, `list_lists`, `create_list`,
+`rename_list`, `add_section`, `merge_lists`, `delete_list`, `list_tasks`, `create_task`,
+`update_task`, `complete_task`, `take_task`, `move_task`, `add_comment`,
+`send_task_to_pager`, `delete_task`.
 
 ## Configuration (environment variables)
 
 | Variable | Default | |
 | --- | --- | --- |
 | `DJANGO_SECRET_KEY` | dev key | Set in production |
-| `DJANGO_DEBUG` | `1` | |
+| `DJANGO_DEBUG` | `1` | With it on, a local `db.sqlite3` is used |
+| `DATABASE_URL` | | The database when debug is off |
 | `DJANGO_ALLOWED_HOSTS` | | Comma-separated |
-| `DJANGO_TIME_ZONE` | `UTC` | Used for times entered/shown in the web UI |
-| `BELLTOWER_COMPLETED_TASK_RETENTION_MINUTES` | `1440` | Delete completed tasks this long after completion |
-| `BELLTOWER_EXPIRED_TASK_RETENTION_MINUTES` | `60` | Delete tasks this long after they expire |
-| `BELLTOWER_EMPTY_LIST_RETENTION_MINUTES` | `1440` | Delete lists that have been empty this long |
+| `DJANGO_CSRF_TRUSTED_ORIGINS` | | Comma-separated, with scheme |
+| `DJANGO_TIME_ZONE` | `UTC` | Only the starting value; the time zone is set in Settings |
 | `BELLTOWER_CLEANUP_INTERVAL_SECONDS` | `300` | How often `runscheduler` runs |
+| `OIDC_PROVIDER_NAME` | `Authentik` | The name on the "Sign in with …" button |
 
-Set any retention to `off` to disable that cleanup. A completed task that still has open
-subtasks is kept.
+The organization's name, archiving rules, section templates and pager defaults are on the
+Settings page, not in the environment.
 
 ## Single sign-on with Authentik (optional)
 
-Username/password login always works. To add "Sign in with Authentik" next to it:
+Email or username and password always work. To add a "Sign in with …" button next to them:
 
 1. In Authentik, create an **OAuth2/OpenID Provider** (confidential client, signing key
    set so tokens are RS256) and an **Application** using it. Redirect URI:
@@ -132,11 +210,10 @@ Username/password login always works. To add "Sign in with Authentik" next to it
 
 SSO users are linked by Authentik's `sub` claim (see `accounts.SsoIdentity`). On first SSO
 login, an existing local account with the same username is linked; otherwise a new user
-is created. Individual endpoints can be overridden with `OIDC_OP_*_ENDPOINT` variables.
+is created as a member. Individual endpoints can be overridden with `OIDC_OP_*_ENDPOINT`
+variables.
 
-## Roadmap: pagers
+## Releases
 
-Pagers (e.g. ESP32 + LED display) will subscribe to one list and receive new tasks via
-server-sent events. Until then they can poll
-`GET /api/tasks/?list=<id>&active=true&since=<last seen created_at>` with a device user's
-token. SSE will need the app served over ASGI (e.g. uvicorn).
+Release Please keeps a release pull request open on `main` and writes `CHANGELOG.md`
+from commit messages; see "Commits and releases" in `CLAUDE.md`.

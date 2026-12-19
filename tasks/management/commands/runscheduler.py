@@ -8,7 +8,7 @@ from tasks.cleanup import run_cleanup
 
 
 class Command(BaseCommand):
-    help = 'Periodically delete old completed/expired tasks and lists that have been empty too long.'
+    help = 'Periodically archive finished projects and lists, reset daily checklists and tidy up.'
 
     def add_arguments(self, parser):
         parser.add_argument('--once', action='store_true', help='Run the cleanup once and exit (for cron).')
@@ -20,11 +20,11 @@ class Command(BaseCommand):
     def handle(self, *args, once, interval, **options):
         while True:
             close_old_connections()
-            deleted = run_cleanup()
-            if any(deleted.values()) or once:
+            done = run_cleanup()
+            if any(done.values()) or once:
                 self.stdout.write(
-                    'Cleanup: {completed_tasks} completed tasks, {expired_tasks} expired tasks, '
-                    '{empty_lists} empty lists deleted.'.format(**deleted)
+                    'Housekeeping: {archived_projects} projects and {archived_lists} lists archived, '
+                    '{reset_projects} daily projects reset, {deleted_projects} archived projects deleted.'.format(**done)
                 )
             if once:
                 return

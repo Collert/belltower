@@ -1,0 +1,5 @@
+{% if pager.is_following %}<div class="bt-device{% if big %} big{% endif %}" role="img" aria-label="What {{ pager.name }} is showing">
+<div class="bt-screen"><div class="bt-screen-head"><span>{{ pager.screen_title }}</span><span>{{ preview.open }} open</span></div>
+{% for t in preview.rows %}<div class="bt-screen-row"><i>▸</i><span>{{ t.title }}{% if pager.show_assignee and t.assignee %} · {{ t.assignee.get_short_name|default:t.assignee.username }}{% endif %}</span></div>{% empty %}<div class="bt-screen-row"><span>All done</span></div>{% endfor %}</div>
+<div class="bt-keys"><span></span><span></span><span></span></div></div>
+{% else %}<div class="bt-blank">Screen is blank</div>{% endif %}

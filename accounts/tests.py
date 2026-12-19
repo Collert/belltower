@@ -128,12 +128,38 @@ class ConnectFlowTests(TestCase):
         ConnectGrant.objects.update(created_at=timezone.now() - timedelta(minutes=6))
         self.assertEqual(self.client.post('/connect/token/', {'code': code, 'redirect_uri': self.REDIRECT}).status_code, 400)
 
-    def test_user_revokes_from_account_page(self):
+    def test_connected_apps_page(self):
         key, secret = ApiKey.issue(self.user, 'Town Hall (hall.example.org)')
         self.client.force_login(self.user)
-        self.assertContains(self.client.get('/accounts/'), 'Town Hall (hall.example.org)')
-        self.client.post(f'/accounts/keys/{key.pk}/revoke/')
+        self.assertEqual(self.client.get('/apps/').status_code, 403)  # admins only
+        self.assertContains(self.client.get('/settings/'), 'Town Hall (hall.example.org)')
+        self.user.is_staff = True
+        self.user.save()
+        page = self.client.get('/apps/')
+        self.assertContains(page, 'hall.example.org')
+        self.assertContains(page, key.masked)
+        self.assertNotContains(page, secret)
+
+        # Switching a permission off stops the app doing that, and only that.
+        auth = {'HTTP_AUTHORIZATION': f'Bearer {secret}'}
+        self.client.post('/apps/toggle/', {'app': 'Town Hall', 'permission': 'create'})
+        self.client.logout()
+        resp = self.client.post('/api/projects/', {'name': 'Fair'}, content_type='application/json', **auth)
+        self.assertEqual(resp.status_code, 403)
+        self.assertIn('switched off for Town Hall', resp.json()['detail'])
+        self.assertEqual(self.client.get('/api/lists/', **auth).status_code, 200)
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get('/apps/'), '/api/projects/')  # Recent calls
+        self.client.post('/apps/toggle/', {'app': 'Town Hall', 'permission': 'create', 'on': '1'})
+        self.client.logout()
+        resp = self.client.post('/api/projects/', {'name': 'Fair'}, content_type='application/json', **auth)
+        self.assertEqual((resp.status_code, resp.json()['source']), (201, 'Town Hall'))
+
+        self.client.force_login(self.user)
+        self.client.post('/apps/disconnect/', {'app': 'Town Hall'})
         self.assertFalse(ApiKey.objects.exists())
+        resp = self.client.post('/apps/new-key/', {'name': 'Kitchen display'}, follow=True)
+        self.assertContains(resp, 'bt_live_')
 
     def test_personal_token_still_works(self):
         from rest_framework.authtoken.models import Token

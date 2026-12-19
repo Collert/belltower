@@ -17,6 +17,14 @@ class BearerTokenAuthentication(TokenAuthentication):
 
     keyword = 'Bearer'
 
+    def authenticate(self, request):
+        result = super().authenticate(request)
+        if result is not None:
+            # Read by accounts.middleware.ApiCallLogMiddleware.
+            user, auth = result
+            request._request.api_caller = auth.app_name if isinstance(auth, ApiKey) else f"{user.get_username()}'s token"
+        return result
+
     def authenticate_credentials(self, key):
         api_key = ApiKey.objects.by_secret(key)
         if api_key is None:

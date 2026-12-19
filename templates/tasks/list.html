@@ -1,0 +1,95 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}{{ list.name }}{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text">
+{% if project %}<a class="bt-back" href="{% url 'project-detail' project.pk %}">{% icon 'chevron-left' 16 %}{{ project.name }}</a>{% else %}<a class="bt-back" href="{% url 'projects' %}">{% icon 'chevron-left' 16 %}Projects and lists</a>{% endif %}
+<span class="bt-eyebrow">{% if project %}{{ project.name }} · {% if list.kind == 'role' %}Role list{% elif position %}list {{ position }} of {{ siblings|length }}{% else %}list{% endif %}{% else %}A list on its own{% endif %}{% if list.is_archived %} · Archived{% endif %}</span>
+<h1 class="bt-h1">{{ list.name }}</h1>
+<p class="bt-meta">
+{% if list.source_label %}<span class="bt-chip white">{{ list.source_label }}</span>{% elif list.source %}<span class="bt-chip white">From {{ list.source }}</span>{% endif %}
+{% if sections %}<span class="bt-chip white">Sections: {% for s in sections %}{{ s.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% endif %}
+<span class="bt-chip white">Shared with {{ members|length|plural:"person,people" }}{% if pagers|length > 1 %} · {{ pagers|length }} pagers{% endif %}</span>
+{% for pager in pagers %}<a class="bt-chip orange" href="{% url 'pager-detail' pager.slug %}">{% icon 'pager' 14 %}{{ pager.name }} follows this list</a>{% endfor %}
+</p></div>
+<div class="bt-actions">
+{% if list.is_archived %}{% if can_edit or is_organizer %}<form method="post" action="{% url 'list-action' list.pk 'restore' %}">{% csrf_token %}<button class="bt-cta">Restore list</button></form>{% endif %}
+{% elif can_edit %}
+{% if pagers %}<form method="post" action="{% url 'list-action' list.pk 'page' %}" data-live>{% csrf_token %}<button class="bt-ghost">{% icon 'pager' 18 %}Send to pager</button></form>{% endif %}
+<button class="bt-ghost" data-open="share-list">Share</button>
+<button class="bt-cta" data-open="add-task">{% icon 'plus' 18 2.4 %}Add task</button>
+<details class="bt-menu"><summary class="bt-ghost" aria-label="More">{% icon 'more' 18 %}</summary><div class="bt-menu-items">
+<button data-open="edit-list">Rename or move</button>
+<button data-open="add-section">Add a section</button>
+{% if other_lists %}<button data-open="merge-list">Merge another list into this</button>{% endif %}
+<form method="post" action="{% url 'list-action' list.pk 'archive' %}">{% csrf_token %}<button>Archive list</button></form>
+<form method="post" action="{% url 'list-action' list.pk 'delete' %}" data-confirm="Delete {{ list.name }} and its tasks? This can't be undone.">{% csrf_token %}<button class="bt-danger">Delete list</button></form>
+</div></details>
+{% endif %}
+</div>
+</header>
+{% if siblings|length > 1 %}<nav class="bt-seg white" aria-label="Lists in {{ project.name }}">{% for s in siblings %}<a href="{% url 'list-detail' s.pk %}"{% if s.pk == list.pk %} aria-current="page"{% endif %}>{{ s.name }}<span class="n">{{ s.done }}/{{ s.total }}</span></a>{% endfor %}</nav>{% endif %}
+<div class="bt-strip">
+<div class="bt-progress" style="flex:1 1 260px"><span class="big">{{ done }} of {{ total }} done</span><div class="bt-bar thick" role="progressbar" aria-valuenow="{{ done|pct:total }}" aria-valuemin="0" aria-valuemax="100" aria-label="List progress"><span style="width:{{ done|pct:total }}%"></span></div></div>
+<div class="bt-actions">{% if can_edit and not sections %}<button class="bt-soft" data-open="add-section">{% icon 'plus' 16 %}Add a section</button>{% endif %}
+<div class="bt-seg" role="group" aria-label="Show tasks"><a href="?show=all" aria-pressed="{% if show == 'all' %}true{% else %}false{% endif %}">All</a><a href="?show=open" aria-pressed="{% if show == 'open' %}true{% else %}false{% endif %}">Open</a><a href="?show=done" aria-pressed="{% if show == 'done' %}true{% else %}false{% endif %}">Done</a></div></div>
+</div>
+{% for group in groups %}
+<section class="bt-card bt-tasks" aria-label="{{ group.section.name|default:'Tasks' }}">
+{% if group.section %}<div class="bt-tasks-head"><div><h2 class="bt-h2">{{ group.section.name }}</h2><span class="bt-count">{{ group.count.0 }} of {{ group.count.1 }}</span></div>
+{% if can_edit %}<div class="bt-sec-tools"><button class="bt-link" data-open="rename-section-{{ group.section.pk }}">Rename</button><form method="post" action="{% url 'section-action' group.section.pk 'delete' %}" data-live data-confirm="Remove the section “{{ group.section.name }}”? Its tasks stay in the list.">{% csrf_token %}<button class="bt-link">Remove</button></form></div>{% endif %}</div>{% endif %}
+{% for task in group.tasks %}{% include 'tasks/_task_row.html' %}{% empty %}<p class="bt-empty">{% if show != 'all' %}Nothing here with this filter.{% elif can_edit %}No tasks yet. Add the first one below.{% else %}No tasks yet.{% endif %}</p>{% endfor %}
+</section>
+{% if can_edit %}<form class="bt-quick" method="post" action="{% url 'task-new' list.pk %}" data-live>{% csrf_token %}{% icon 'plus' 20 2.4 %}
+{% if group.section %}<input type="hidden" name="section" value="{{ group.section.pk }}">{% endif %}
+<input type="text" name="title" id="quick-{{ group.section.pk|default:0 }}" maxlength="200" required aria-label="Add a task{% if group.section %} to {{ group.section.name }}{% endif %}" placeholder="Add a task{% if group.section %} to {{ group.section.name }}{% endif %}…" autocomplete="off">
+<span class="hint">Enter to add</span></form>{% endif %}
+{% endfor %}
+{% if not sections %}<p class="bt-note">{% icon 'list' 18 %}<span>No sections: {% if list.kind == 'role' %}role lists stay flat{% else %}this list is flat{% endif %}.{% if can_edit %} Add a section any time if the list grows.{% endif %}</span></p>{% endif %}
+
+{% if can_edit %}
+<dialog class="bt-dialog" id="add-task" aria-labelledby="add-task-title"><form method="post" action="{% url 'task-new' list.pk %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{{ list.name }}</span><h2 id="add-task-title">Add task</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">What needs doing</span><input class="bt-input" name="title" required maxlength="200" autofocus></label>
+<div class="bt-grid2">
+<label class="bt-field"><span class="bt-lab">Assigned to</span><select class="bt-select" name="assignee"><option value="">Nobody yet</option>{% for person in everyone %}<option value="{{ person.pk }}">{{ person|person }}{% if person.pk not in member_ids %} (adds them to the list){% endif %}</option>{% endfor %}</select></label>
+{% if sections %}<label class="bt-field"><span class="bt-lab">Section</span><select class="bt-select" name="section"><option value="">No section</option>{% for s in sections %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}</select></label>{% endif %}
+<label class="bt-field"><span class="bt-lab">Due on</span><input class="bt-input" type="date" name="due_date"></label>
+<label class="bt-field"><span class="bt-lab">At (optional)</span><input class="bt-input" type="time" name="due_time"></label>
+<label class="bt-field"><span class="bt-lab">Tag (optional)</span><input class="bt-input" name="tag" maxlength="60" placeholder="Rentals"></label>
+</div>
+<label class="bt-field"><span class="bt-lab">Notes (optional)</span><textarea class="bt-area" name="description" rows="3"></textarea></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Add task</button></div>
+</form></dialog>
+<dialog class="bt-dialog" id="share-list" aria-labelledby="share-list-title"><form method="post" action="{% url 'list-action' list.pk 'share' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{{ list.name }}</span><h2 id="share-list-title">Share this list</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">People you tick can see this list, check tasks off and take tasks on. Turn on “Can edit” to let someone add, change and assign tasks. Admins and planners always can.</p>
+<div class="bt-people">{% for person in everyone %}<div class="bt-person">{% avatar person 32 %}<label class="bt-person-text" for="sl-{{ person.pk }}"><b>{{ person|person }}</b>{% if person.pk == user.pk %}<span>You</span>{% endif %}</label>
+<label class="bt-xs bt-muted bt-inline">Can edit <input type="checkbox" class="bt-check" name="admins" value="{{ person.pk }}"{% if person.pk in admin_ids %} checked{% endif %}></label>
+<input type="checkbox" class="bt-check" id="sl-{{ person.pk }}" name="users" value="{{ person.pk }}"{% if person.pk in member_ids %} checked{% endif %} aria-label="Share with {{ person|person }}"></div>{% endfor %}</div>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Save</button></div>
+</form></dialog>
+<dialog class="bt-dialog" id="add-section" aria-labelledby="add-section-title"><form method="post" action="{% url 'list-action' list.pk 'section' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{{ list.name }}</span><h2 id="add-section-title">Add a section</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="120" autofocus placeholder="Day of"></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Add section</button></div>
+</form></dialog>
+{% for s in sections %}<dialog class="bt-dialog" id="rename-section-{{ s.pk }}" aria-label="Rename section"><form method="post" action="{% url 'section-action' s.pk 'rename' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">Section</span><h2>Rename</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="120" value="{{ s.name }}" autofocus></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Save</button></div>
+</form></dialog>{% endfor %}
+<dialog class="bt-dialog" id="edit-list" aria-labelledby="edit-list-title"><form method="post" action="{% url 'list-action' list.pk 'edit' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">List</span><h2 id="edit-list-title">Rename or move</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="200" value="{{ list.name }}"></label>
+{% if is_organizer %}<label class="bt-field"><span class="bt-lab">Project</span><select class="bt-select" name="project"><option value="">No project (a list on its own)</option>{% for p in move_projects %}<option value="{{ p.pk }}"{% if p.pk == list.project_id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}</select></label>{% endif %}
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Save</button></div>
+</form></dialog>
+{% if other_lists %}<dialog class="bt-dialog" id="merge-list" aria-labelledby="merge-list-title"><form method="post" action="{% url 'list-action' list.pk 'merge' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{{ list.name }}</span><h2 id="merge-list-title">Merge another list into this</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">The other list's tasks, sections and people move here, and the other list is removed.</p>
+<label class="bt-field"><span class="bt-lab">List to merge in</span><select class="bt-select" name="other" required>{% for l in other_lists %}<option value="{{ l.pk }}">{% if l.project %}{{ l.project.name }} › {% endif %}{{ l.name }}</option>{% endfor %}</select></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Merge</button></div>
+</form></dialog>{% endif %}
+{% endif %}
+{% endblock %}

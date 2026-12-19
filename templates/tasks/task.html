@@ -1,0 +1,57 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}{{ task.title }}{% endblock %}
+{% block main %}
+<header class="bt-pagehead"><div class="bt-pagehead-text">
+<a class="bt-back" href="{% url 'list-detail' list.pk %}">{% icon 'chevron-left' 16 %}{{ list.name }}</a>
+<span class="bt-eyebrow">{% if project %}{{ project.name }} · {% endif %}{{ list.name }}</span>
+<h1 class="bt-h1">{{ top.section.name|default:list.name }}</h1></div></header>
+<div class="bt-cols">
+<section class="bt-card bt-tasks bt-col-main bt-neighbours" aria-label="Tasks in {{ top.section.name|default:list.name }}">
+{% for task in neighbours %}{% include 'tasks/_task_row.html' with current=top %}{% endfor %}
+</section>
+<article class="bt-card bt-detail" aria-label="Task">
+<div class="bt-crumbs"><span>{% if project %}{{ project.name }} › {% endif %}{{ list.name }}{% if task.section %} › {{ task.section.name }}{% endif %}{% if task.parent %} › <a href="{% url 'task-detail' task.parent_id %}">{{ task.parent.title }}</a>{% endif %}</span><a class="bt-x" href="{% url 'list-detail' list.pk %}" aria-label="Close task">{% icon 'close' 18 %}</a></div>
+<div class="bt-detail-title">
+<form method="post" action="{% url 'task-action' task.pk 'toggle' %}" data-live>{% csrf_token %}<button class="bt-tick" aria-label="{% if task.completed %}Mark not done{% else %}Mark done{% endif %}">{% checkmark task.completed %}</button></form>
+{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live style="flex:1;display:flex">{% csrf_token %}<textarea class="bt-titlebox{% if task.completed %} done{% endif %}" name="title" rows="1" maxlength="200" aria-label="Task title" data-autosubmit data-enter>{{ task.title }}</textarea></form>
+{% else %}<h2 class="bt-titlebox{% if task.completed %} done{% endif %}">{{ task.title }}</h2>{% endif %}
+</div>
+<dl class="bt-props">
+<dt>Assigned to</dt><dd>{% avatar task.assignee 28 %}
+{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live>{% csrf_token %}<select class="bt-plain" name="assignee" aria-label="Assigned to" data-autosubmit><option value="">Nobody yet</option>{% for person in members %}<option value="{{ person.pk }}"{% if person.pk == task.assignee_id %} selected{% endif %}>{{ person|person }}</option>{% endfor %}</select></form>
+{% else %}<span>{{ task.assignee|person|default:"Nobody yet" }}</span>{% if not list.is_archived %}{% if not task.assignee or task.assignee_id == user.pk %}<form method="post" action="{% url 'task-action' task.pk 'take' %}" data-live>{% csrf_token %}<button class="bt-link">{% if task.assignee_id == user.pk %}Let go of it{% else %}I'll take it{% endif %}</button></form>{% endif %}{% endif %}{% endif %}</dd>
+<dt>Due</dt><dd>{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">{% csrf_token %}<input class="bt-plain" type="date" name="due_date" value="{{ due_date }}" aria-label="Due date" data-autosubmit><input class="bt-plain" type="time" name="due_time" value="{{ due_time }}" aria-label="Due time (optional)" data-autosubmit></form>{% if task.is_overdue %}<span class="bt-overdue">Overdue</span>{% endif %}
+{% else %}{% if task.due_at %}{% due task True %}{% else %}<span class="bt-muted">No due date</span>{% endif %}{% endif %}</dd>
+{% if sections and not task.parent %}<dt>Section</dt><dd>{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live>{% csrf_token %}<select class="bt-plain" name="section" aria-label="Section" data-autosubmit><option value="">No section</option>{% for s in sections %}<option value="{{ s.pk }}"{% if s.pk == task.section_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select></form>{% else %}{{ task.section.name|default:"No section" }}{% endif %}</dd>{% endif %}
+<dt>Tag</dt><dd>{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live>{% csrf_token %}<input class="bt-plain" name="tag" value="{{ task.tag }}" maxlength="60" placeholder="Add a tag" aria-label="Tag" data-autosubmit></form>{% elif task.tag %}<span class="bt-chip">{{ task.tag }}</span>{% else %}<span class="bt-muted">None</span>{% endif %}</dd>
+<dt>Came from</dt><dd>{{ task.came_from }}</dd>
+<dt>Pager</dt><dd>{% if task.paged_at %}<span class="bt-inline bt-paged">{% icon 'pager' 14 %}Sent {{ task.paged_at|ago }}</span>{% else %}Not sent{% endif %}{% if pagers %}<span class="bt-muted bt-small">· {% for p in pagers %}{{ p.name }}{% if not forloop.last %}, {% endif %}{% endfor %} follow{{ pagers|length|pluralize:"s," }} this</span>{% endif %}</dd>
+</dl>
+<section aria-label="Subtasks" style="display:flex;flex-direction:column;gap:4px">
+<div class="bt-subhead"><span>Subtasks{% if subtasks %} · {{ sub_done }} of {{ subtasks|length }}{% endif %}</span>{% if can_edit %}<button class="bt-link" data-focus="#new-subtask">Add</button>{% endif %}</div>
+{% for sub in subtasks %}<div class="bt-sub-row{% if sub.completed %} done{% endif %}"><form method="post" action="{% url 'task-action' sub.pk 'toggle' %}" data-live>{% csrf_token %}<button class="bt-tick" aria-label="{% if sub.completed %}Mark “{{ sub.title }}” not done{% else %}Mark “{{ sub.title }}” done{% endif %}">{% checkmark sub.completed %}</button></form><span>{{ sub.title }}</span>{% if can_edit %}<form method="post" action="{% url 'task-action' sub.pk 'delete' %}" data-live>{% csrf_token %}<input type="hidden" name="next" value="{{ request.path }}"><button class="bt-link" aria-label="Remove “{{ sub.title }}”">Remove</button></form>{% endif %}</div>{% endfor %}
+{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'subtask' %}" data-live class="bt-sub-row">{% csrf_token %}<i class="bt-tick" aria-hidden="true">{% icon 'plus' 18 %}</i><input class="bt-plain" style="flex:1;margin:0" name="title" id="new-subtask" maxlength="200" placeholder="Add a subtask…" aria-label="Add a subtask" autocomplete="off"></form>{% elif not subtasks %}<p class="bt-small bt-muted">None.</p>{% endif %}
+</section>
+<section aria-label="Notes" style="display:flex;flex-direction:column;gap:8px"><div class="bt-subhead"><span>Notes</span></div>
+{% if can_edit %}<form method="post" action="{% url 'task-action' task.pk 'update' %}" data-live>{% csrf_token %}<textarea class="bt-notes" name="description" rows="3" placeholder="Anything worth knowing: who to call, where things are…" aria-label="Notes" data-autosubmit>{{ task.description }}</textarea></form>
+{% elif task.description %}<p class="bt-notes" style="white-space:pre-wrap">{{ task.description }}</p>{% else %}<p class="bt-small bt-muted">No notes.</p>{% endif %}</section>
+<section aria-label="Comments" style="display:flex;flex-direction:column;gap:12px"><div class="bt-subhead"><span>Comments{% if comments %} · {{ comments|length }}{% endif %}</span></div>
+{% for c in comments %}<div class="bt-comment">{% avatar c.author 28 %}<div><b>{{ c.author|person|default:"Someone" }}</b> <time>{{ c.created_at|ago }}</time><p>{{ c.body }}</p></div></div>{% endfor %}
+{% if not list.is_archived %}<form method="post" action="{% url 'task-action' task.pk 'comment' %}" data-live style="display:flex;gap:8px">{% csrf_token %}<input class="bt-input" name="body" id="new-comment" placeholder="Write a comment…" aria-label="Write a comment" autocomplete="off" required><button class="bt-soft tall">Send</button></form>{% endif %}
+</section>
+{% if can_edit %}<div class="bt-actions" style="margin-top:auto">
+<form method="post" action="{% url 'task-action' task.pk 'page' %}" data-live style="flex:1;display:flex">{% csrf_token %}<button class="bt-cta bt-wide">{% icon 'pager' 18 %}Send to pager</button></form>
+<details class="bt-menu up"><summary class="bt-soft tall icon" aria-label="More">{% icon 'more' 18 %}</summary><div class="bt-menu-items">
+{% if other_lists and not task.parent %}<button data-open="move-task">Move to another list</button>{% endif %}
+<form method="post" action="{% url 'task-action' task.pk 'delete' %}" data-confirm="Delete this task{% if subtasks %} and its subtasks{% endif %}?">{% csrf_token %}<button class="bt-danger">Delete task</button></form>
+</div></details></div>
+{% if other_lists %}<dialog class="bt-dialog" id="move-task" aria-labelledby="move-task-title"><form method="post" action="{% url 'task-action' task.pk 'update' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">Task</span><h2 id="move-task-title">Move to another list</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">Subtasks move with it. It leaves its section, and it's unassigned if the person isn't on the other list.</p>
+<label class="bt-field"><span class="bt-lab">List</span><select class="bt-select" name="list" required>{% for l in other_lists %}<option value="{{ l.pk }}">{% if l.project %}{{ l.project.name }} › {% endif %}{{ l.name }}</option>{% endfor %}</select></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Move</button></div>
+</form></dialog>{% endif %}
+{% endif %}
+</article>
+</div>
+{% endblock %}

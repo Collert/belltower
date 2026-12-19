@@ -33,6 +33,39 @@ def _hash(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
+class Profile(models.Model):
+    """What a person may do across the organization. Admins are Django staff; planners
+    are marked here; everyone else is a member, who only sees lists shared with them."""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
+    planner = models.BooleanField(default=False)
+
+    ROLES = [('admin', 'Admin'), ('planner', 'Planner'), ('member', 'Member')]
+
+    @staticmethod
+    def role_of(user):
+        if user.is_staff or user.is_superuser:
+            return 'admin'
+        profile = getattr(user, 'profile', None)
+        return 'planner' if profile and profile.planner else 'member'
+
+    @classmethod
+    def set_role(cls, user, role):
+        user.is_staff = role == 'admin'
+        user.save(update_fields=['is_staff'])
+        cls.objects.update_or_create(user=user, defaults={'planner': role == 'planner'})
+
+
+# What a connected app may do, as switches on the Connected apps page. Keys start with
+# everything on; anything not listed here is always allowed (reading and editing tasks).
+APP_PERMISSIONS = [
+    ('create', 'Create projects and lists'),
+    ('people', 'Add and remove people'),
+    ('archive', 'Archive projects when events end'),
+    ('reset', 'Reset lists on a schedule'),
+]
+
+
 class ApiKeyQuerySet(models.QuerySet):
     def by_secret(self, secret):
         return self.select_related('user').filter(key_hash=_hash(secret)).first()
@@ -52,6 +85,8 @@ class ApiKey(models.Model):
     prefix = models.CharField(max_length=8, editable=False, help_text='First characters, to tell keys apart')
     created_at = models.DateTimeField(auto_now_add=True)
     last_used_at = models.DateTimeField(null=True, blank=True)
+    # Permissions switched off for this key (see APP_PERMISSIONS).
+    denied = models.JSONField(default=list, blank=True)
 
     objects = ApiKeyQuerySet.as_manager()
 
@@ -65,8 +100,44 @@ class ApiKey(models.Model):
     @classmethod
     def issue(cls, user, name):
         """Create a key and return (api_key, secret). The secret can't be recovered later."""
-        secret = 'bt_' + secrets.token_urlsafe(32)
-        return cls.objects.create(user=user, name=name, key_hash=_hash(secret), prefix=secret[:8]), secret
+        secret = 'bt_live_' + secrets.token_urlsafe(32)
+        return cls.objects.create(user=user, name=name, key_hash=_hash(secret), prefix=secret[-4:]), secret
+
+    @property
+    def app_name(self):
+        """"Town Hall (hall.example.org)" → "Town Hall"."""
+        return self.name.split(' (')[0]
+
+    @property
+    def host(self):
+        return self.name.split(' (')[1].rstrip(')') if ' (' in self.name else ''
+
+    @property
+    def masked(self):
+        return f'bt_live_••••{self.prefix[-4:]}'
+
+    def allows(self, permission):
+        return permission not in self.denied
+
+    @property
+    def scope_text(self):
+        can = ['Projects, lists'] if self.allows('create') else ['Tasks']
+        if self.allows('people'):
+            can.append('people')
+        return ', '.join(can)
+
+
+class ApiCall(models.Model):
+    """One request made with an API key or by a pager (Connected apps › Recent calls)."""
+
+    method = models.CharField(max_length=8)
+    path = models.CharField(max_length=200)
+    status = models.PositiveSmallIntegerField()
+    caller = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    class Meta:
+        ordering = ['-created_at', '-id']
 
 
 class ConnectGrant(models.Model):

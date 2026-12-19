@@ -14,7 +14,6 @@ https://docs.djangoproject.com/en/6.1/ref/settings/
 """
 
 import os
-from datetime import timedelta
 from pathlib import Path
 import dj_database_url
 
@@ -30,16 +29,12 @@ def env_bool(name, default=False):
     return value.strip().lower() in ('1', 'true', 'yes', 'on')
 
 
-def env_minutes(name, default):
-    """A retention period in minutes; 'off' (or empty) disables it."""
-    value = os.environ.get(name, str(default)).strip().lower()
-    if value in ('', 'off', 'none', 'never'):
-        return None
-    return timedelta(minutes=float(value))
-
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
+
+# Written by Release Please; shown on the sign-in page and reported over MCP.
+VERSION = (BASE_DIR / 'version.txt').read_text().strip() if (BASE_DIR / 'version.txt').exists() else 'dev'
 
 
 # Quick-start development settings - unsuitable for production
@@ -71,17 +66,21 @@ INSTALLED_APPS = [
     'rest_framework.authtoken',
     'accounts',
     'tasks',
+    'pagers',
     'mcp',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'accounts.middleware.OrganizationTimeZoneMiddleware',
+    'accounts.middleware.ApiCallLogMiddleware',
 ]
 
 ROOT_URLCONF = 'belltower.urls'
@@ -97,6 +96,7 @@ TEMPLATES = [
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
                 'accounts.context_processors.sso',
+                'tasks.context_processors.shell',
             ],
         },
     },
@@ -147,7 +147,7 @@ AUTH_PASSWORD_VALIDATORS = [
 # is added alongside it when OIDC_ENABLED is set; see the section below.
 
 AUTHENTICATION_BACKENDS = [
-    'django.contrib.auth.backends.ModelBackend',
+    'accounts.backends.EmailOrUsernameBackend',
 ]
 
 LOGIN_URL = 'login'
@@ -176,6 +176,15 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
+STATICFILES_DIRS = [BASE_DIR / 'static']
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {
+        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
+        else 'whitenoise.storage.CompressedManifestStaticFilesStorage',
+    },
+}
 
 
 # Email
@@ -209,13 +218,7 @@ REST_FRAMEWORK = {
 # Retention periods are in minutes; set one to "off" to disable that cleanup.
 
 BELLTOWER = {
-    # Completed tasks are deleted this long after they were completed.
-    'COMPLETED_TASK_RETENTION': env_minutes('BELLTOWER_COMPLETED_TASK_RETENTION_MINUTES', 24 * 60),
-    # Tasks are deleted this long after their expiration date passes.
-    'EXPIRED_TASK_RETENTION': env_minutes('BELLTOWER_EXPIRED_TASK_RETENTION_MINUTES', 60),
-    # Lists with no tasks are deleted after sitting empty this long.
-    'EMPTY_LIST_RETENTION': env_minutes('BELLTOWER_EMPTY_LIST_RETENTION_MINUTES', 24 * 60),
-    # How often `manage.py runscheduler` runs the cleanup, in seconds.
+    # How often `manage.py runscheduler` archives, resets and tidies up.
     'CLEANUP_INTERVAL_SECONDS': int(env('BELLTOWER_CLEANUP_INTERVAL_SECONDS', 300)),
 }
 

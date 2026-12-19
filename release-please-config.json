@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "a4872d31977053d0e9914c50398f962c886ebcce",
+  "packages": {
+    ".": {
+      "release-type": "simple",
+      "package-name": "belltower",
+      "include-component-in-tag": false,
+      "changelog-path": "CHANGELOG.md",
+      "initial-version": "0.1.0",
+      "bump-minor-pre-major": true
+    }
+  }
+}

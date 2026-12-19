@@ -1,0 +1,39 @@
+{% load bt %}
+<dialog class="bt-dialog" id="new-list" aria-labelledby="new-list-title">
+<form method="post" action="{% url 'list-new' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{% if project %}{{ project.name }}{% else %}New{% endif %}</span><h2 id="new-list-title">New list</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="200" autofocus placeholder="Clean-up crew"></label>
+{% if is_organizer %}<label class="bt-field"><span class="bt-lab">Project</span><select class="bt-select" name="project">
+<option value="">No project (a list on its own)</option>
+{% for p in dialog_projects %}<option value="{{ p.pk }}"{% if project and p.pk == project.pk %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+</select></label>{% endif %}
+<div class="bt-box">
+<div class="bt-setting"><label for="nl-sections"><b>Use sections</b><small>Split the list into stages. Leave off for a short, flat list.</small></label><input type="checkbox" class="bt-tog" id="nl-sections" name="use_sections" value="1" data-show="#nl-templates"></div>
+<div class="bt-pick" id="nl-templates" hidden>
+{% for t in section_templates %}<label><input type="radio" name="template" value="{{ t.pk }}"{% if forloop.first %} checked{% endif %}><span>{{ t.label }}</span></label>{% endfor %}
+<label><input type="radio" name="template" value=""{% if not section_templates %} checked{% endif %}><span>Blank</span></label>
+</div>
+</div>
+{% if dialog_people %}<div class="bt-field"><span class="bt-lab">Share with</span>
+<div class="bt-people">{% for person in dialog_people %}<label class="bt-person">{% avatar person 32 %}<span class="bt-person-text"><b>{{ person|person }}</b></span><input type="checkbox" class="bt-check" name="users" value="{{ person.pk }}"></label>{% endfor %}</div>
+</div>{% else %}<p class="bt-small bt-muted">You can share the list with people once it's made.</p>{% endif %}
+{% if is_organizer %}<div class="bt-setting"><label for="nl-pager"><b>A pager follows this list</b><small>New tasks buzz a pager that isn't following anything yet.</small></label><input type="checkbox" class="bt-tog" id="nl-pager" name="pager" value="1"></div>{% endif %}
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Create list</button></div>
+</form>
+</dialog>
+{% if is_organizer %}
+<dialog class="bt-dialog" id="new-project" aria-labelledby="new-project-title">
+<form method="post" action="{% url 'project-new' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">New</span><h2 id="new-project-title">New project</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="200" autofocus placeholder="Harvest Fair"></label>
+<div class="bt-grid2">
+<label class="bt-field"><span class="bt-lab">Starts</span><input class="bt-input" type="date" name="starts_on"></label>
+<label class="bt-field"><span class="bt-lab">Ends</span><input class="bt-input" type="date" name="ends_on"></label>
+</div>
+<label class="bt-field"><span class="bt-lab">Where</span><input class="bt-input" name="location" maxlength="200" placeholder="Riverside Park"></label>
+<div class="bt-setting"><label for="np-reset"><b>Start fresh each night</b><small>For daily checklists: every task is un-checked overnight, and the project never archives itself.</small></label><input type="checkbox" class="bt-tog" id="np-reset" name="resets_nightly" value="1"></div>
+<p class="bt-small bt-muted">Projects with an end date archive themselves {{ org.archive_after_days }} day{{ org.archive_after_days|pluralize }} after they end.</p>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Create project</button></div>
+</form>
+</dialog>
+{% endif %}

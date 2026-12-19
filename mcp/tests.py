@@ -50,9 +50,9 @@ class McpTests(APITestCase):
         self.assertEqual(tools['create_task']['inputSchema']['required'], ['list_id', 'title'])
 
     def test_task_lifecycle(self):
-        error, task = self.call('create_task', list_id=self.list.id, title='Chairs', expires_at='2030-01-01T10:00:00Z')
+        error, task = self.call('create_task', list_id=self.list.id, title='Chairs', due_at='2030-01-01T10:00:00Z')
         self.assertFalse(error)
-        self.assertEqual(task['expires_at'], '2030-01-01T10:00:00Z')
+        self.assertEqual(task['due_at'], '2030-01-01T10:00:00Z')
 
         _, tasks = self.call('list_tasks', list_id=self.list.id)
         self.assertEqual([t['title'] for t in tasks], ['Chairs'])
@@ -62,10 +62,33 @@ class McpTests(APITestCase):
         _, tasks = self.call('list_tasks')
         self.assertEqual(tasks, [])
 
-        _, task = self.call('update_task', task_id=task['id'], expires_at=None, completed=False)
-        self.assertIsNone(task['expires_at'])
+        _, task = self.call('update_task', task_id=task['id'], due_at=None, completed=False)
+        self.assertIsNone(task['due_at'])
         self.call('delete_task', task_id=task['id'])
         self.assertFalse(Task.objects.exists())
+
+    def test_projects_and_sections(self):
+        self.user.is_staff = True
+        self.user.save()
+        _, project = self.call('create_project', name='Harvest Fair', starts_on='2030-09-12')
+        _, lst = self.call('create_list', name='Planning', project_id=project['id'], sections=['Before', 'Day of'])
+        self.assertEqual((lst['project'], lst['kind']), (project['id'], 'planning'))
+        _, section = self.call('add_section', list_id=lst['id'], name='After')
+        _, task = self.call('create_task', list_id=lst['id'], title='Thank volunteers', section_id=section['id'], tag='Follow-up')
+        self.assertEqual((task['section'], task['tag']), (section['id'], 'Follow-up'))
+        _, comment = self.call('add_comment', task_id=task['id'], body='Cards are ordered.')
+        self.assertEqual(comment['author'], 'alice')
+        _, tasks = self.call('list_tasks', project_id=project['id'], mine=True)
+        self.assertEqual(tasks, [])
+        _, sent = self.call('send_task_to_pager', task_id=task['id'])
+        self.assertEqual(sent, {'sent_to': []})
+        self.call('archive_project', project_id=project['id'])
+        _, projects = self.call('list_projects')
+        self.assertEqual(projects, [])
+        _, tasks = self.call('list_tasks')
+        self.assertEqual(tasks, [])
+        _, projects = self.call('list_projects', include_archived=True)
+        self.assertEqual([p['name'] for p in projects], ['Harvest Fair'])
 
     def test_list_tools(self):
         _, created = self.call('create_list', name='Load-in')

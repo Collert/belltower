@@ -1,24 +1,15 @@
-{% extends "base.html" %}
-{% block title %}Connect {{ client_name }} · Belltower{% endblock %}
-{% block content %}
-<h1>Connect {{ client_name }}?</h1>
-<div class="card pad">
-  <p><strong>{{ client_name }}</strong> at <code>{{ client_host }}</code> wants to use Belltower as
-    <strong>{{ user.get_username }}</strong>.</p>
-  <p class="muted">It will be able to create lists, add and complete tasks, and share lists, in every list you're a member of.
-    You can disconnect it at any time from your <a href="{% url 'account' %}">account page</a>.</p>
-  <form method="post">
-    {% csrf_token %}
-    <input type="hidden" name="client_name" value="{{ client_name }}">
-    <input type="hidden" name="redirect_uri" value="{{ redirect_uri }}">
-    <input type="hidden" name="state" value="{{ state }}">
-    <button class="primary" name="allow" value="1">Allow</button>
-    <button name="deny" value="1">Cancel</button>
-  </form>
-</div>
-<form method="post" action="{% url 'logout' %}">
-  {% csrf_token %}
-  <input type="hidden" name="next" value="{{ request.get_full_path }}">
-  <p class="muted">Not {{ user.get_username }}? <button class="link">Sign in as someone else</button></p>
-</form>
+{% extends "base.html" %}{% load bt %}
+{% block title %}Connect {{ client_name }}{% endblock %}
+{% block body %}
+<div class="bt-signin"><main class="bt-signin-side" style="flex:1">
+<div class="bt-signin-card">
+<div class="bt-brand" style="color:inherit;padding:0"><span class="bt-logo">{% logo 44 %}</span><span class="bt-brand-text"><span class="bt-org">{{ org.name }}</span><span class="bt-sub" style="color:var(--muted)">Bell Tower</span></span></div>
+<h1 class="bt-h1" style="font-size:30px">Connect {{ client_name }}?</h1>
+<p style="line-height:1.55"><b>{{ client_name }}</b> at <span class="bt-mono">{{ client_host }}</span> wants to use Bell Tower as <b>{{ user|person }}</b>.</p>
+<p class="bt-small bt-muted" style="line-height:1.55">It will be able to do what you can: make projects and lists, add and check off tasks, and share lists. An admin can switch parts of that off, or disconnect it, on the Connected apps page.</p>
+<form method="post" class="bt-actions">{% csrf_token %}
+<input type="hidden" name="client_name" value="{{ client_name }}"><input type="hidden" name="redirect_uri" value="{{ redirect_uri }}"><input type="hidden" name="state" value="{{ state }}">
+<button class="bt-cta" name="allow" value="1">Allow</button><button class="bt-soft tall" name="deny" value="1">Cancel</button></form>
+<form method="post" action="{% url 'logout' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><p class="bt-small bt-muted">Not {{ user|person }}? <button class="bt-link">Sign in as someone else</button></p></form>
+</div></main></div>
 {% endblock %}

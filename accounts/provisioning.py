@@ -22,6 +22,8 @@ from rest_framework.decorators import api_view
 from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.response import Response
 
+from tasks.permissions import app_may
+
 from .models import LoginLink
 
 
@@ -52,6 +54,7 @@ def me(request):
 @api_view(['POST'])
 def link_user(request):
     _require_staff(request)
+    app_may(request, 'people')
     email = (request.data.get('email') or '').strip()
     if '@' not in email:
         raise ValidationError({'email': 'Give an email address.'})
@@ -86,6 +89,6 @@ def use_login_link(request, token):
     link = LoginLink.redeem(token)
     if link is None:
         return HttpResponseBadRequest('This sign-in link has expired or was already used. Open it again from the app.')
-    login(request, link.user, backend='django.contrib.auth.backends.ModelBackend')
+    login(request, link.user, backend='accounts.backends.EmailOrUsernameBackend')
     safe = url_has_allowed_host_and_scheme(link.next_url, allowed_hosts={request.get_host()})
     return redirect(link.next_url if safe else '/')
