@@ -1,25 +1,11 @@
-"""
-URL configuration for belltower project.
-
-The `urlpatterns` list routes URLs to views. For more information please see:
-    https://docs.djangoproject.com/en/6.1/topics/http/urls/
-Examples:
-Function views
-    1. Add an import:  from my_app import views
-    2. Add a URL to urlpatterns:  path('', views.home, name='home')
-Class-based views
-    1. Add an import:  from other_app.views import Home
-    2. Add a URL to urlpatterns:  path('', Home.as_view(), name='home')
-Including another URLconf
-    1. Import the include() function: from django.urls import include, path
-    2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
-"""
+"""Every URL of Bell Tower: the web pages, the REST API, the pager device API and MCP."""
 from django.conf import settings
 from django.contrib import admin
-from django.urls import path, include
+from django.urls import include, path, re_path
 from rest_framework.authtoken.views import obtain_auth_token
 
-from accounts import connect, provisioning
+from accounts import connect, provisioning, views as account_views
+from pagers import api as pager_api
 from mcp.views import McpView
 
 urlpatterns = [
@@ -37,10 +23,20 @@ urlpatterns = [
     path('api/users/link/', provisioning.link_user, name='api-link-user'),
     path('api/users/<str:username>/login-link/', provisioning.login_link, name='api-login-link'),
     path('connect/login/<str:token>/', provisioning.use_login_link, name='login-link'),
+    # What pagers (the devices) talk to (see pagers/api.py). Before the REST router.
+    re_path(r'^api/pagers/pair/?$', pager_api.pair_start, name='pager-pair-start'),
+    re_path(r'^api/pagers/pair/claim/?$', pager_api.pair_claim, name='pager-pair-claim'),
+    re_path(r'^api/pagers/(?P<slug>[-\w]+)/tasks/?$', pager_api.tasks, name='pager-tasks'),
+    re_path(r'^api/pagers/(?P<slug>[-\w]+)/ack/?$', pager_api.ack, name='pager-ack'),
     path('api/', include('tasks.api_urls')),
     path('api-auth/', include('rest_framework.urls')),
     # No trailing slash: MCP clients POST to the exact URL they're given.
     path('mcp', McpView.as_view(), name='mcp'),
+    path('pagers/', include('pagers.urls')),
+    path('apps/', account_views.apps, name='apps'),
+    path('apps/<slug:action>/', account_views.apps_action, name='apps-action'),
+    path('settings/', account_views.settings_page, name='settings'),
+    path('settings/<slug:action>/', account_views.settings_action, name='settings-action'),
     path('', include('tasks.urls')),
 ]
 

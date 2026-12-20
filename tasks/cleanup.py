@@ -1,40 +1,57 @@
-from django.conf import settings
+"""Housekeeping, run by `manage.py runscheduler`: finished things tidy themselves away.
+
+Nothing is deleted unless Settings › Archiving says so; archived projects and lists can be
+restored from the Projects page.
+"""
+from datetime import timedelta
+
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 
-from .models import List, Task
-
-
-def _delete(queryset, label):
-    # Re-select by pk: Django can't delete straight from querysets with joins/excludes like these.
-    model = queryset.model
-    _, per_model = model.objects.filter(pk__in=list(queryset.values_list('pk', flat=True))).delete()
-    return per_model.get(label, 0)
+from .models import List, Organization, Project, Task
 
 
 @transaction.atomic
 def run_cleanup(now=None):
-    """Delete old completed tasks, expired tasks and lists that have been empty too long.
-
-    Returns how many of each were deleted. Retention periods come from settings.BELLTOWER;
-    a period of None disables that step. Persistent lists and their tasks are left alone.
-    """
+    """Returns how many of each thing was archived, reset or deleted."""
     now = now or timezone.now()
-    config = settings.BELLTOWER
-    deleted = {'completed_tasks': 0, 'expired_tasks': 0, 'empty_lists': 0}
+    today = timezone.localdate(now)
+    org = Organization.get()
+    done = {'archived_projects': 0, 'archived_lists': 0, 'reset_projects': 0, 'deleted_projects': 0, 'deleted_calls': 0}
 
-    if config['COMPLETED_TASK_RETENTION'] is not None:
-        old_completed = Task.objects.filter(
-            list__persistent=False, completed=True, completed_at__lt=now - config['COMPLETED_TASK_RETENTION']
-        ).exclude(subtasks__completed=False)  # keep parents that still have open subtasks
-        deleted['completed_tasks'] = _delete(old_completed, 'tasks.Task')
+    # Projects archive themselves a few days after they end.
+    for project in Project.objects.active().filter(resets_nightly=False):
+        last_day = project.ends_on or project.starts_on
+        if last_day and last_day + timedelta(days=org.archive_after_days) <= today:
+            project.archive()
+            project.log('archived itself', 'Bell Tower')
+            done['archived_projects'] += 1
 
-    if config['EXPIRED_TASK_RETENTION'] is not None:
-        expired = Task.objects.filter(list__persistent=False, expires_at__lt=now - config['EXPIRED_TASK_RETENTION'])
-        deleted['expired_tasks'] = _delete(expired, 'tasks.Task')
+    # Lists on their own archive once every task has been done for a while.
+    if org.archive_done_lists:
+        cutoff = now - timedelta(days=org.archive_done_lists_days)
+        lists = List.objects.active().filter(project__isnull=True, persistent=False, tasks__isnull=False).distinct()
+        for task_list in lists.exclude(tasks__completed=False).annotate(last_done=Max('tasks__completed_at')):
+            if task_list.last_done and task_list.last_done <= cutoff:
+                List.objects.filter(pk=task_list.pk).update(archived_at=now)
+                done['archived_lists'] += 1
 
-    if config['EMPTY_LIST_RETENTION'] is not None:
-        empty = List.objects.filter(persistent=False, tasks__isnull=True, last_activity_at__lt=now - config['EMPTY_LIST_RETENTION'])
-        deleted['empty_lists'] = _delete(empty, 'tasks.List')
+    # Daily checklists start fresh each morning.
+    for project in Project.objects.active().filter(resets_nightly=True).exclude(last_reset_on=today):
+        if project.last_reset_on is not None:
+            for task in Task.objects.filter(list__project=project, completed=True):
+                task.completed = False
+                task.save(update_fields=['completed'])
+            Task.objects.filter(list__project=project).update(paged_at=None)
+            done['reset_projects'] += 1
+        Project.objects.filter(pk=project.pk).update(last_reset_on=today)
 
-    return deleted
+    if org.delete_archived:
+        old = Project.objects.filter(archived_at__lte=now - timedelta(days=org.delete_archived_days))
+        done['deleted_projects'] = old.count()
+        old.delete()
+
+    from accounts.models import ApiCall
+    done['deleted_calls'], _ = ApiCall.objects.filter(created_at__lt=now - timedelta(days=7)).delete()
+    return done

@@ -1,0 +1,4 @@
+{% load bt %}<div class="bt-sound"><div><b>{{ title }}</b><small>{{ help }}</small></div>
+<select name="{{ key }}_jingle" aria-label="Jingle for: {{ title }}"><option value="">No sound</option>{% for j in jingles %}<option value="{{ j.pk }}" data-notes="{{ j.notes }}"{% if j.pk == selected %} selected{% endif %}>{{ j.name }}</option>{% endfor %}</select>
+<button type="button" class="bt-playbtn" data-play-select aria-label="Play the jingle for: {{ title }}">{% icon 'play' 16 %}</button>
+<input type="checkbox" class="bt-tog" name="{{ key }}_on" value="1" aria-label="{{ title }}: sound on"{% if on %} checked{% endif %}></div>

@@ -1,0 +1,49 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}Projects and lists{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><span class="bt-eyebrow">Bell Tower</span><h1 class="bt-h1">Projects and lists</h1></div>
+<div class="bt-actions"><button class="bt-ghost" data-open="new-list">{% icon 'plus' 18 %}New list</button>{% if is_organizer %}<button class="bt-cta" data-open="new-project">{% icon 'plus' 18 2.4 %}New project</button>{% endif %}</div>
+</header>
+<form class="bt-filterbar" method="get" role="search">
+<label class="bt-search"><span class="sr">Search projects, lists and tasks</span>{% icon 'search' 18 %}<input class="bt-input" type="search" name="q" value="{{ query }}" placeholder="Search projects, lists and tasks"></label>
+{% if archived %}<input type="hidden" name="show" value="archived">{% endif %}
+{% if sources %}<div class="bt-seg" role="group" aria-label="Where it came from">
+<button name="source" value="" aria-pressed="{% if not source %}true{% else %}false{% endif %}">All sources</button>
+{% for s in sources %}<button name="source" value="{{ s }}" aria-pressed="{% if source == s %}true{% else %}false{% endif %}">{{ s }}</button>{% endfor %}
+<button name="source" value="here" aria-pressed="{% if source == 'here' %}true{% else %}false{% endif %}">Made here</button>
+</div>{% endif %}
+<div class="bt-seg" role="group" aria-label="Show"><a href="{% url 'projects' %}" aria-pressed="{% if not archived %}true{% else %}false{% endif %}">Active · {{ active_count }}</a><a href="{% url 'projects' %}?show=archived" aria-pressed="{% if archived %}true{% else %}false{% endif %}">Archived · {{ archived_count }}</a></div>
+</form>
+{% if found_tasks %}<section class="bt-card bt-tasks" aria-label="Tasks"><div class="bt-tasks-head"><div><h2 class="bt-h2">Tasks</h2><span class="bt-count">matching “{{ query }}”</span></div></div>
+{% for task in found_tasks %}{% include 'tasks/_task_row.html' with where=True %}{% endfor %}</section>{% endif %}
+<section class="bt-card bt-tasks" aria-label="Projects"><div class="bt-tasks-head"><div><h2 class="bt-h2">{% if archived %}Archived projects{% else %}Projects{% endif %}</h2><span class="bt-count">{{ projects|length }}</span></div></div>
+{% for p in projects %}
+<{% if archived %}div{% else %}a href="{% url 'project-detail' p.pk %}"{% endif %} class="bt-listrow">
+<span class="bt-tile">{% icon 'folder' 20 1.8 %}</span>
+<span class="bt-listrow-text"><b>{% if archived %}<a href="{% url 'project-detail' p.pk %}" style="color:inherit">{{ p.name }}</a>{% else %}{{ p.name }}{% endif %}</b><span>{{ p.list_count|plural:"list" }}{% if p|date_range %} · {{ p|date_range }}{% endif %}</span></span>
+<span class="bt-chip{% if p.source %} blue{% endif %}">{{ p.source|default:"Made here" }}</span>
+{% if archived %}<span class="note">Archived {{ p.archived_at|ago }}</span>{% if is_organizer %}<form method="post" action="{% url 'project-action' p.pk 'restore' %}">{% csrf_token %}<button class="bt-soft">Restore</button></form>{% endif %}
+{% else %}<span class="bt-bar" role="img" aria-label="{{ p.done }} of {{ p.total }} done"><span style="width:{{ p.done|pct:p.total }}%"></span></span><span class="pct">{{ p.done|pct:p.total }}%</span>
+<span class="note">{% if p.resets_nightly %}Resets each night{% elif p.archives_on %}Archives {{ p.archives_on|short_day }}{% endif %}</span>{% endif %}
+</{% if archived %}div{% else %}a{% endif %}>
+{% empty %}<p class="bt-empty">{% if query %}No projects match “{{ query }}”.{% elif archived %}Nothing archived yet.{% elif is_organizer %}No projects yet. A project groups every list for one event or job.{% else %}No projects have been shared with you yet.{% endif %}</p>
+{% endfor %}
+</section>
+<section class="bt-card bt-tasks" aria-label="Lists on their own"><div class="bt-tasks-head"><div><h2 class="bt-h2">{% if archived %}Archived lists{% else %}Lists on their own{% endif %}</h2><span class="bt-count">{{ lists|length }}</span></div></div>
+{% for l in lists %}
+<{% if archived %}div{% else %}a href="{% url 'list-detail' l.pk %}"{% endif %} class="bt-listrow">
+<span class="bt-tile">{% icon 'list' 20 1.8 %}</span>
+<span class="bt-listrow-text"><b>{% if archived %}<a href="{% url 'list-detail' l.pk %}" style="color:inherit">{{ l.name }}</a>{% else %}{{ l.name }}{% endif %}</b><span>{% if l.next_due %}Due {{ l.next_due|due_text }} · {% endif %}{{ l.people|plural:"person,people" }}</span></span>
+<span class="bt-chip{% if l.source %} blue{% endif %}">{{ l.source|default:"Made here" }}</span>
+{% if archived %}<span class="note">Archived {{ l.archived_at|ago }}</span><form method="post" action="{% url 'list-action' l.pk 'restore' %}">{% csrf_token %}<button class="bt-soft">Restore</button></form>
+{% else %}<span class="bt-bar" role="img" aria-label="{{ l.done }} of {{ l.total }} done"><span style="width:{{ l.done|pct:l.total }}%"></span></span><span class="pct">{{ l.done }}/{{ l.total }}</span><span class="note"></span>{% endif %}
+</{% if archived %}div{% else %}a{% endif %}>
+{% empty %}<p class="bt-empty">{% if query %}No lists match “{{ query }}”.{% elif archived %}Nothing archived yet.{% else %}No lists on their own. Use “New list” for something that doesn't belong to a project.{% endif %}</p>
+{% endfor %}
+</section>
+{% if recent %}<section class="bt-card bt-tasks" aria-label="Recently archived"><div class="bt-tasks-head"><div><h2 class="bt-h2">Recently archived</h2></div><a class="bt-link" href="{% url 'projects' %}?show=archived">See all</a></div>
+{% for p in recent %}<div class="bt-listrow"><span class="bt-tile">{% icon 'archive' 20 1.8 %}</span><span class="bt-listrow-text"><b>{{ p.name }}</b><span>Archived {{ p.archived_at|ago }}</span></span>{% if is_organizer %}<form method="post" action="{% url 'project-action' p.pk 'restore' %}">{% csrf_token %}<button class="bt-soft">Restore</button></form>{% endif %}</div>{% endfor %}
+<p class="bt-empty">Projects archive themselves {{ archive_days }} day{{ archive_days|pluralize }} after they end.{% if is_site_admin %} Change this in <a href="{% url 'settings' %}">Settings</a>.{% endif %}</p>
+</section>{% endif %}
+{% endblock %}

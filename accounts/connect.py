@@ -11,8 +11,8 @@ who approved it:
 4. The app POSTs code + redirect_uri to /connect/token/ (server to server) and gets back
    {"api_key": …, "username": …}. Codes last five minutes and work once.
 5. The app sends "Authorization: Bearer <api_key>" to the REST API (and MCP). It can
-   revoke its own key with POST /api/connect/revoke/; users revoke keys on their
-   account page.
+   revoke its own key with POST /api/connect/revoke/; admins revoke keys on the
+   Connected apps page.
 """
 from urllib.parse import urlencode, urlsplit
 
@@ -42,8 +42,10 @@ def well_known(request):
         'me_url': absolute(reverse('api-me')),
         'api_url': absolute('/api/'),
         'mcp_url': absolute(reverse('mcp')),
-        # Web UI page for a list; replace {id}.
+        # Web UI pages; replace {id}.
         'list_url': absolute('/lists/') + '{id}/',
+        'project_url': absolute('/projects/') + '{id}/',
+        'pagers_url': absolute('/api/pagers/'),
     })
     response['Access-Control-Allow-Origin'] = '*'
     return response

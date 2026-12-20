@@ -1,13 +1,13 @@
 from datetime import timedelta
 
 from django.contrib.auth.models import User
-from django.test import TestCase, override_settings
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APITestCase
 
 from .cleanup import run_cleanup
-from .models import List, Task
+from .models import List, Organization, Project, SectionTemplate, Task
 
 
 def make_list(user, name='Event'):
@@ -72,14 +72,15 @@ class TaskApiTests(APITestCase):
         old = Task.objects.create(title='old', list=lst)
         Task.objects.filter(pk=old.pk).update(created_at=timezone.now() - timedelta(hours=1))
         Task.objects.create(title='done', list=lst, completed=True)
-        Task.objects.create(title='expired', list=lst, expires_at=timezone.now() - timedelta(minutes=1))
-        Task.objects.create(title='new', list=lst, expires_at=timezone.now() + timedelta(hours=1))
+        Task.objects.create(title='overdue', list=lst, due_at=timezone.now() - timedelta(minutes=1))
+        Task.objects.create(title='new', list=lst, due_at=timezone.now() + timedelta(hours=1))
         Task.objects.create(title='elsewhere', list=make_list(self.user, 'other'))
 
         def titles(query):
             return [t['title'] for t in self.client.get(f'/api/tasks/?list={lst.id}&{query}').data['results']]
 
-        self.assertEqual(titles('active=true'), ['old', 'new'])
+        self.assertEqual(titles('active=true'), ['old', 'overdue', 'new'])
+        self.assertEqual(titles('overdue=true'), ['overdue'])
         self.assertEqual(titles('completed=true'), ['done'])
         since = (timezone.now() - timedelta(minutes=30)).isoformat().replace('+00:00', 'Z')
         self.assertNotIn('old', titles(f'since={since}'))
@@ -106,73 +107,73 @@ class TaskApiTests(APITestCase):
         self.assertEqual(resp.status_code, 400)
 
 
-@override_settings(BELLTOWER={
-    'COMPLETED_TASK_RETENTION': timedelta(hours=1),
-    'EXPIRED_TASK_RETENTION': timedelta(minutes=10),
-    'EMPTY_LIST_RETENTION': timedelta(hours=2),
-    'CLEANUP_INTERVAL_SECONDS': 60,
-})
 class CleanupTests(TestCase):
+    """Housekeeping archives; it only deletes when Settings says so."""
+
     def setUp(self):
         self.user = User.objects.create_user('alice')
-        self.list = make_list(self.user)
         self.now = timezone.now()
+        self.today = timezone.localdate(self.now)
 
-    def test_deletes_old_completed_tasks_only(self):
-        recent = Task.objects.create(title='recent', list=self.list, completed=True)
-        old = Task.objects.create(title='old', list=self.list, completed=True)
-        Task.objects.filter(pk=old.pk).update(completed_at=self.now - timedelta(hours=2))
-        Task.objects.create(title='open', list=self.list)
+    def test_project_archives_itself_after_it_ends(self):
+        ended = Project.objects.create(name='Fair', ends_on=self.today - timedelta(days=2))
+        recent = Project.objects.create(name='Gala', ends_on=self.today - timedelta(days=1))
+        ongoing = Project.objects.create(name='Ongoing')
+        lst = List.objects.create(name='Kitchen', project=ended)
+        self.assertEqual(run_cleanup(self.now)['archived_projects'], 1)
+        for thing in (ended, recent, ongoing, lst):
+            thing.refresh_from_db()
+        self.assertTrue(ended.is_archived and lst.is_archived)
+        self.assertFalse(recent.is_archived or ongoing.is_archived)
+        self.assertEqual(recent.archives_on, self.today + timedelta(days=1))
+        self.assertIsNone(ongoing.archives_on)
 
-        self.assertEqual(run_cleanup(self.now)['completed_tasks'], 1)
-        self.assertQuerySetEqual(Task.objects.order_by('title'), ['open', 'recent'], transform=str)
-        self.assertTrue(Task.objects.filter(pk=recent.pk).exists())
+        ended.restore()
+        lst.refresh_from_db()
+        self.assertFalse(ended.is_archived or lst.is_archived)
+        self.assertEqual(run_cleanup(self.now)['archived_projects'], 0)  # restoring gives it more time
 
-    def test_keeps_completed_parent_with_open_subtasks(self):
-        parent = Task.objects.create(title='parent', list=self.list, completed=True)
-        Task.objects.filter(pk=parent.pk).update(completed_at=self.now - timedelta(hours=2))
-        Task.objects.create(title='child', list=self.list, parent=parent)
-        self.assertEqual(run_cleanup(self.now)['completed_tasks'], 0)
+    def test_done_standalone_lists_archive_after_a_week(self):
+        done, busy, kept = make_list(self.user, 'Done'), make_list(self.user, 'Busy'), make_list(self.user, 'Kept')
+        kept.persistent = True
+        kept.save()
+        empty = make_list(self.user, 'Empty')
+        for lst in (done, busy, kept):
+            Task.objects.create(title='t', list=lst, completed=True)
+        Task.objects.create(title='open', list=busy)
+        Task.objects.update(completed_at=self.now - timedelta(days=8))
+        self.assertEqual(run_cleanup(self.now)['archived_lists'], 1)
+        self.assertEqual(list(List.objects.filter(archived_at__isnull=False)), [done])
+        self.assertFalse(List.objects.get(pk=empty.pk).is_archived)
 
-    def test_deletes_expired_tasks_after_grace_period(self):
-        Task.objects.create(title='just expired', list=self.list, expires_at=self.now - timedelta(minutes=5))
-        Task.objects.create(title='long expired', list=self.list, expires_at=self.now - timedelta(minutes=30))
-        self.assertEqual(run_cleanup(self.now)['expired_tasks'], 1)
-        self.assertEqual(list(Task.objects.values_list('title', flat=True)), ['just expired'])
+        org = Organization.get()
+        org.archive_done_lists = False
+        org.save()
+        List.objects.update(archived_at=None)
+        self.assertEqual(run_cleanup(self.now)['archived_lists'], 0)
 
-    def test_deletes_lists_empty_for_too_long(self):
-        busy = make_list(self.user, 'busy')
-        Task.objects.create(title='t', list=busy)
-        fresh = make_list(self.user, 'fresh')
-        List.objects.filter(pk__in=[self.list.pk, busy.pk]).update(last_activity_at=self.now - timedelta(hours=3))
+    def test_nightly_reset(self):
+        daily = Project.objects.create(name='Pavilion daily', resets_nightly=True, ends_on=self.today - timedelta(days=30))
+        lst = List.objects.create(name='Opening', project=daily)
+        task = Task.objects.create(title='Lights on', list=lst, completed=True, paged_at=self.now)
+        self.assertEqual(run_cleanup(self.now)['reset_projects'], 0)  # first sight: just remembers the day
+        task.refresh_from_db()
+        self.assertTrue(task.completed)
+        result = run_cleanup(self.now + timedelta(days=1))
+        self.assertEqual((result['reset_projects'], result['archived_projects']), (1, 0))
+        task.refresh_from_db()
+        self.assertFalse(task.completed)
+        self.assertIsNone(task.completed_at)
+        self.assertIsNone(task.paged_at)
 
-        self.assertEqual(run_cleanup(self.now)['empty_lists'], 1)
-        self.assertCountEqual(List.objects.values_list('name', flat=True), ['busy', 'fresh'])
-        self.assertTrue(List.objects.filter(pk=fresh.pk).exists())
-
-    def test_removing_last_task_restarts_empty_clock(self):
-        List.objects.filter(pk=self.list.pk).update(last_activity_at=self.now - timedelta(hours=3))
-        Task.objects.create(title='t', list=self.list).delete()
-        self.assertEqual(run_cleanup(self.now)['empty_lists'], 0)
-
-    def test_persistent_lists_are_left_alone(self):
-        self.list.persistent = True
-        self.list.save()
-        done = Task.objects.create(title='done', list=self.list, completed=True)
-        Task.objects.filter(pk=done.pk).update(completed_at=self.now - timedelta(days=3))
-        Task.objects.create(title='expired', list=self.list, expires_at=self.now - timedelta(days=3))
-        empty = make_list(self.user, 'empty planning')
-        List.objects.filter(pk=empty.pk).update(persistent=True, last_activity_at=self.now - timedelta(days=3))
-
-        self.assertEqual(run_cleanup(self.now), {'completed_tasks': 0, 'expired_tasks': 0, 'empty_lists': 0})
-
-    @override_settings(BELLTOWER={
-        'COMPLETED_TASK_RETENTION': None, 'EXPIRED_TASK_RETENTION': None,
-        'EMPTY_LIST_RETENTION': None, 'CLEANUP_INTERVAL_SECONDS': 60,
-    })
-    def test_disabled_retention(self):
-        List.objects.filter(pk=self.list.pk).update(last_activity_at=self.now - timedelta(days=30))
-        self.assertEqual(run_cleanup(self.now), {'completed_tasks': 0, 'expired_tasks': 0, 'empty_lists': 0})
+    def test_archived_projects_are_only_deleted_when_asked(self):
+        Project.objects.create(name='Old', archived_at=self.now - timedelta(days=400))
+        self.assertEqual(run_cleanup(self.now)['deleted_projects'], 0)
+        org = Organization.get()
+        org.delete_archived = True
+        org.save()
+        self.assertEqual(run_cleanup(self.now)['deleted_projects'], 1)
+        self.assertFalse(Project.objects.exists())
 
 
 class WebUiTests(TestCase):
@@ -186,21 +187,40 @@ class WebUiTests(TestCase):
         self.assertContains(self.client.get('/accounts/login/'), 'Sign in')
 
     def test_list_and_task_flow(self):
-        resp = self.client.post('/', {'name': 'Gala'})
+        resp = self.client.post('/lists/new/', {'name': 'Gala', 'use_sections': '1', 'template': SectionTemplate.objects.first().pk})
         lst = List.objects.get(name='Gala')
         self.assertRedirects(resp, f'/lists/{lst.pk}/')
+        self.assertEqual([s.name for s in lst.sections.all()], ['Two weeks out', 'This week', 'Day of'])
+        section = lst.sections.last()
 
-        self.client.post(f'/lists/{lst.pk}/', {'title': 'Set up chairs', 'expires_at': '2030-01-01T10:00'})
+        self.client.post(f'/lists/{lst.pk}/tasks/', {
+            'title': 'Set up chairs', 'section': section.pk, 'due_date': '2030-01-01', 'due_time': '10:00', 'assignee': self.user.pk})
         task = lst.tasks.get()
-        self.assertEqual(task.expires_at.year, 2030)
+        self.assertEqual((task.due_at.year, task.all_day, task.section, task.assignee), (2030, False, section, self.user))
         self.assertContains(self.client.get(f'/lists/{lst.pk}/'), 'Set up chairs')
-        self.assertContains(self.client.get('/'), '1 open')
+        self.assertContains(self.client.get('/'), '1 open task')
+        self.assertContains(self.client.get('/?by=date'), 'Set up chairs')
+        self.assertContains(self.client.get('/projects/?q=chairs'), 'Set up chairs')
+
+        self.client.post(f'/tasks/{task.pk}/update/', {'due_date': '2030-02-01', 'due_time': ''})
+        self.client.post(f'/tasks/{task.pk}/update/', {'description': 'Ask Sam for the key', 'tag': 'Rentals'})
+        self.client.post(f'/tasks/{task.pk}/subtask/', {'title': 'Count them'})
+        self.client.post(f'/tasks/{task.pk}/comment/', {'body': 'Done by noon'})
+        task.refresh_from_db()
+        self.assertEqual((task.all_day, task.tag, task.subtasks.count(), task.comments.count()), (True, 'Rentals', 1, 1))
+        page = self.client.get(f'/tasks/{task.pk}/')
+        for text in ('Ask Sam for the key', 'Count them', 'Done by noon', 'Made here by alice'):
+            self.assertContains(page, text)
 
         self.client.post(f'/tasks/{task.pk}/toggle/')
         task.refresh_from_db()
         self.assertTrue(task.completed)
         self.assertIsNotNone(task.completed_at)
 
+        self.client.post(f'/lists/{lst.pk}/archive/')
+        self.assertEqual(self.client.post(f'/tasks/{task.pk}/toggle/').status_code, 403)
+        self.assertContains(self.client.get('/projects/?show=archived'), 'Gala')
+        self.client.post(f'/lists/{lst.pk}/restore/')
         self.client.post(f'/tasks/{task.pk}/delete/')
         self.assertFalse(lst.tasks.exists())
         self.client.post(f'/lists/{lst.pk}/delete/')
@@ -211,9 +231,12 @@ class WebUiTests(TestCase):
         self.assertEqual(self.client.get(f'/lists/{lst.pk}/').status_code, 404)
 
     def test_account_token(self):
-        self.client.post('/accounts/token/')
+        self.client.post('/settings/token/')
         token = Token.objects.get(user=self.user)
-        self.assertContains(self.client.get('/accounts/'), token.key)
+        page = self.client.get('/settings/')
+        self.assertContains(page, token.key)
+        self.assertNotContains(page, 'Archiving')  # members only get "Your account"
+        self.assertRedirects(self.client.get('/accounts/'), '/settings/#you', fetch_redirect_response=False)
 
 
 class RolesTests(APITestCase):
@@ -306,20 +329,26 @@ class RolesTests(APITestCase):
         self.client.force_login(self.member)
         page = self.client.get(f'/lists/{self.list.pk}/')
         self.assertNotContains(page, 'Add task')
-        self.assertContains(page, 'Take it')
-        self.assertEqual(self.client.post(f'/lists/{self.list.pk}/', {'title': 'Nope'}).status_code, 403)
+        self.assertContains(self.client.get(f'/tasks/{self.task.pk}/'), "I'll take it")
+        self.assertEqual(self.client.post(f'/lists/{self.list.pk}/tasks/', {'title': 'Nope'}).status_code, 403)
         self.assertEqual(self.client.post(f'/tasks/{self.task.pk}/delete/').status_code, 403)
-        self.client.post(f'/tasks/{self.task.pk}/claim/')
+        self.assertEqual(self.client.post(f'/tasks/{self.task.pk}/update/', {'title': 'Mine now'}).status_code, 403)
+        self.assertEqual(self.client.post('/projects/new/', {'name': 'Nope'}).status_code, 403)
+        self.assertEqual(self.client.get('/pagers/').status_code, 403)
+        self.assertEqual(self.client.get('/apps/').status_code, 403)
+        self.client.post(f'/tasks/{self.task.pk}/take/')
         self.task.refresh_from_db()
         self.assertEqual(self.task.assignee, self.member)
-        self.assertContains(self.client.get(f'/lists/{self.list.pk}/'), "You're on it")
+        self.assertContains(self.client.get(f'/tasks/{self.task.pk}/'), 'Let go of it')
+        self.assertContains(self.client.get('/'), 'Set up chairs')
 
         self.client.force_login(self.admin)
         self.assertContains(self.client.get(f'/lists/{self.list.pk}/'), 'Add task')
-        resp = self.client.post(f'/lists/{self.list.pk}/members/', {'who': 'nobody@example.org'})
-        self.assertContains(resp, 'No Belltower account matches.')
-        self.client.post(f'/lists/{self.list.pk}/members/', {'who': 'carol@example.org', 'admin': 'on'})
+        self.client.post(f'/lists/{self.list.pk}/share/', {'users': [self.admin.pk, self.other.pk], 'admins': [self.other.pk]})
         self.assertTrue(self.list.is_admin(self.other))
+        self.assertFalse(self.list.is_member(self.member))  # un-ticked people are removed
+        self.task.refresh_from_db()
+        self.assertIsNone(self.task.assignee)
 
 
 class MergeAndMoveTests(APITestCase):
@@ -373,7 +402,7 @@ class MergeAndMoveTests(APITestCase):
 
     def test_web_ui_rename_and_merge(self):
         self.client.force_login(self.alice)
-        self.client.post(f'/lists/{self.kitchen.pk}/rename/', {'name': 'Food'})
+        self.client.post(f'/lists/{self.kitchen.pk}/edit/', {'name': 'Food'})
         self.kitchen.refresh_from_db()
         self.assertEqual(self.kitchen.name, 'Food')
         self.assertContains(self.client.get(f'/lists/{self.kitchen.pk}/'), 'Merge another list')

@@ -1,0 +1,64 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}{{ project.name }}{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><a class="bt-back" href="{% url 'projects' %}">{% icon 'chevron-left' 16 %}Projects</a>
+<span class="bt-eyebrow">Project{% if project.source %} · From {{ project.source }}{% endif %}{% if project.is_archived %} · Archived{% endif %}</span><h1 class="bt-h1">{{ project.name }}</h1>
+<p class="bt-meta">{% if project|date_range or project.location %}<span>{{ project|date_range }}{% if project|date_range and project.location %} · {% endif %}{{ project.location }}</span>{% endif %}<span>{{ lists|length|plural:"list" }} · {{ people_count|plural:"person,people" }} · {{ total|plural:"task" }}</span></p></div>
+<div class="bt-actions">
+{% if project.source_url %}<a class="bt-ghost" href="{{ project.source_url }}">{% icon 'link' 18 %}Open in {{ project.source }}</a>{% endif %}
+{% if can_manage %}{% if project.is_archived %}<form method="post" action="{% url 'project-action' project.pk 'restore' %}">{% csrf_token %}<button class="bt-cta">Restore project</button></form>{% else %}
+<button class="bt-ghost" data-open="share-project">Share</button><button class="bt-cta" data-open="new-list" data-set-project="{{ project.pk }}">{% icon 'plus' 18 2.4 %}New list</button>{% endif %}
+<details class="bt-menu"><summary class="bt-ghost" aria-label="More">{% icon 'more' 18 %}</summary><div class="bt-menu-items">
+<button data-open="edit-project">Edit project</button>
+{% if not project.is_archived %}<form method="post" action="{% url 'project-action' project.pk 'archive' %}">{% csrf_token %}<button>Archive now</button></form>{% endif %}
+<form method="post" action="{% url 'project-action' project.pk 'delete' %}" data-confirm="Delete {{ project.name }} and all of its lists and tasks? This can't be undone.">{% csrf_token %}<button class="bt-danger">Delete project</button></form>
+</div></details>{% endif %}
+</div>
+</header>
+<div class="bt-strip">
+<div class="bt-progress" style="flex:1 1 260px"><span class="big">{{ done }} of {{ total }} done</span><div class="bt-bar thick" role="progressbar" aria-valuenow="{{ done|pct:total }}" aria-valuemin="0" aria-valuemax="100" aria-label="Project progress"><span style="width:{{ done|pct:total }}%"></span></div></div>
+<div class="bt-actions">{% if overdue %}<span class="bt-chip red big">{{ overdue }} overdue</span>{% endif %}
+{% if project.resets_nightly %}<span class="bt-chip big">Starts fresh each night</span>{% elif project.archives_on %}<span class="bt-chip big">Archives itself {{ project.archives_on|day }}</span>{% elif project.is_archived %}<span class="bt-chip big">Archived {{ project.archived_at|ago }}</span>{% endif %}
+{% if project.source_label %}<span class="bt-chip blue big">{{ project.source_label }}</span>{% endif %}</div>
+</div>
+<div class="bt-cols">
+<div class="bt-col-main"><div class="bt-grid">
+{% for l in lists %}
+<a class="bt-card bt-listcard" href="{% url 'list-detail' l.pk %}">
+<div class="bt-listcard-head"><h3>{{ l.name }}</h3><span class="bt-avs">{% for person in l.avatars %}{% avatar person 28 %}{% endfor %}</span></div>
+<span class="bt-small bt-muted">{% if l.section_count %}{{ l.get_kind_display }} · {{ l.section_count|plural:"section" }}{% else %}{{ l.get_kind_display }} · {{ l.people|plural:"person,people" }}{% endif %}</span>
+<div class="bt-progress"><div class="bt-bar" role="img" aria-label="{{ l.done }} of {{ l.total }} done"><span style="width:{{ l.done|pct:l.total }}%"></span></div><b>{{ l.done }}/{{ l.total }}</b></div>
+{% if l.overdue %}<span class="next late">Overdue: {% for t in l.overdue %}{{ t.title }}{% if not forloop.last %}, {% endif %}{% endfor %}</span>{% elif l.next %}<span class="next">Next: {{ l.next.title }} · {{ l.next|due_text }}</span>{% elif l.total and l.done == l.total %}<span class="next">All done</span>{% elif not l.total %}<span class="next">No tasks yet</span>{% endif %}
+{% if l.pager %}<span class="bt-chip orange" style="align-self:flex-start;margin-top:auto">{% icon 'pager' 14 %}{{ l.pager.name }} follows this</span>{% endif %}
+</a>
+{% endfor %}
+{% if can_manage and not project.is_archived %}<button class="bt-newcard" data-open="new-list" data-set-project="{{ project.pk }}">{% icon 'plus' 22 %}New list in this project</button>{% elif not lists %}<p class="bt-empty">No lists here yet.</p>{% endif %}
+</div></div>
+<aside class="bt-col-side">
+{% if can_manage %}<section class="bt-card bt-pad"><div class="bt-subhead"><h2 class="bt-h2">Pagers</h2><a class="bt-link" href="{% url 'pagers' %}">Manage</a></div>
+{% for pager in pagers %}<a class="bt-pagerline" href="{% url 'pager-detail' pager.slug %}"><span class="bt-tile">{% icon 'pager' 20 1.8 %}</span><span class="bt-listrow-text"><b>{{ pager.name }}</b><span>{{ pager.follows_short }}</span></span>{% if pager.is_online %}<span class="bt-chip green">Online</span>{% else %}<span class="bt-chip">Offline</span>{% endif %}</a>
+{% empty %}<p class="bt-small bt-muted">No pager follows a list in this project yet.</p>{% endfor %}
+</section>{% endif %}
+<section class="bt-card bt-pad"><h2 class="bt-h2">Activity</h2>
+<ul class="bt-feed">{% for item in activity %}<li><p><b>{{ item.actor }}</b> {{ item.text }}</p><time>{{ item.created_at|ago }}</time></li>{% empty %}<li><p class="bt-muted">Nothing has happened yet.</p></li>{% endfor %}</ul>
+</section>
+</aside>
+</div>
+{% if can_manage %}
+<dialog class="bt-dialog" id="share-project" aria-labelledby="share-project-title"><form method="post" action="{% url 'project-action' project.pk 'share' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">{{ project.name }}</span><h2 id="share-project-title">Share every list</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">The people you tick are added to every list in this project. To share just one list, open it and use its own Share button.</p>
+<div class="bt-people">{% for person in everyone %}<label class="bt-person">{% avatar person 32 %}<span class="bt-person-text"><b>{{ person|person }}</b>{% if person.pk in member_ids %}<span>Already on at least one list</span>{% endif %}</span><input type="checkbox" class="bt-check" name="users" value="{{ person.pk }}"></label>{% endfor %}</div>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Share</button></div>
+</form></dialog>
+<dialog class="bt-dialog" id="edit-project" aria-labelledby="edit-project-title"><form method="post" action="{% url 'project-action' project.pk 'edit' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">Project</span><h2 id="edit-project-title">Edit project</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" required maxlength="200" value="{{ project.name }}"></label>
+<div class="bt-grid2"><label class="bt-field"><span class="bt-lab">Starts</span><input class="bt-input" type="date" name="starts_on" value="{{ project.starts_on|date:'Y-m-d' }}"></label><label class="bt-field"><span class="bt-lab">Ends</span><input class="bt-input" type="date" name="ends_on" value="{{ project.ends_on|date:'Y-m-d' }}"></label></div>
+<label class="bt-field"><span class="bt-lab">Where</span><input class="bt-input" name="location" maxlength="200" value="{{ project.location }}"></label>
+<div class="bt-setting"><label for="ep-reset"><b>Start fresh each night</b><small>Every task is un-checked overnight, and the project never archives itself.</small></label><input type="checkbox" class="bt-tog" id="ep-reset" name="resets_nightly" value="1"{% if project.resets_nightly %} checked{% endif %}></div>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Save</button></div>
+</form></dialog>
+{% endif %}
+{% endblock %}

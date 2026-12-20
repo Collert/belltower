@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}Pagers{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><span class="bt-eyebrow">Bell Tower</span><h1 class="bt-h1">Pagers</h1><p class="bt-meta">{% if pagers %}{{ pagers|length|plural:"pager" }} · {{ online }} online. {% endif %}Each pager follows a list, one section of a list, or one person's tasks.</p></div>
+<div class="bt-actions"><a class="bt-ghost" href="{% url 'jingles' %}">{% icon 'bolt' 18 %}Jingles</a><button class="bt-cta" data-open="add-pager">{% icon 'plus' 18 2.4 %}Add pager</button></div>
+</header>
+<div class="bt-pagergrid">
+{% for pager in pagers %}
+<section class="bt-card bt-pagercard" aria-label="{{ pager.name }}">
+<div class="bt-listcard-head"><div><h2>{{ pager.name }}</h2><span class="bt-small bt-muted">{{ pager.model }}</span></div>
+{% if pager.is_online %}<span class="bt-chip green">Online{% if pager.battery is not None %} · {{ pager.battery }}%{% endif %}</span>{% elif pager.last_seen_at %}<span class="bt-chip">Offline since {{ pager.last_seen_at|since }}</span>{% else %}<span class="bt-chip">Hasn't checked in yet</span>{% endif %}</div>
+<div class="bt-cols" style="gap:18px">
+{% include 'pagers/_screen.html' with preview=pager.preview %}
+<div class="bt-facts">
+<div class="bt-fact"><span>Follows</span><b>{{ pager.follows_text }}</b></div>
+<div class="bt-fact"><span>Last acknowledged</span>{% if pager.last_ack_at %}<em>{{ pager.last_ack_title }} · {{ pager.last_ack_at|ago }}</em>{% else %}<em class="bt-muted">Nothing yet</em>{% endif %}</div>
+<div class="bt-fact"><span>Jingle</span><em>{{ pager.new_task_jingle.name|default:"None" }}{% if not pager.new_task_on %} (off){% endif %}</em></div>
+</div></div>
+<div class="bt-actions">
+{% if pager.is_following %}<a class="bt-soft" href="{% url 'pager-detail' pager.slug %}">Change what it follows</a>{% else %}<a class="bt-cta" style="height:40px;border-radius:12px;font-size:14px" href="{% url 'pager-detail' pager.slug %}">Pick what to follow</a>{% endif %}
+<form method="post" action="{% url 'pager-action' pager.slug 'buzz' %}" data-live>{% csrf_token %}<button class="bt-soft">{% icon 'bolt' 16 %}Test buzz</button></form>
+<details class="bt-menu up" style="margin-left:auto"><summary class="bt-soft icon" aria-label="More for {{ pager.name }}">{% icon 'more' 18 %}</summary><div class="bt-menu-items">
+<a href="{% url 'pager-detail' pager.slug %}">Settings</a>
+<form method="post" action="{% url 'pager-action' pager.slug 'unpair' %}" data-confirm="Unpair {{ pager.name }}? It stops showing tasks until it's paired again.">{% csrf_token %}<button class="bt-danger">Unpair</button></form>
+</div></details></div>
+</section>
+{% endfor %}
+<section class="bt-card bt-pagercard" aria-label="Pair a new pager">
+<div><h2>Pair a new pager</h2><p class="bt-small bt-muted" style="margin-top:6px">Turn the pager on. It shows a six-digit code: type it here.</p></div>
+<form method="post" action="{% url 'pager-pair' %}" style="display:flex;flex-direction:column;gap:14px;align-items:flex-start">{% csrf_token %}<input type="hidden" name="code">
+<div class="bt-code" role="group" aria-label="Pairing code">{% for i in "123456" %}<input inputmode="numeric" autocomplete="off" maxlength="6" aria-label="Digit {{ i }}">{% endfor %}</div>
+<button class="bt-cta">Pair</button></form>
+<p class="bt-xs bt-muted">Codes last 10 minutes. Building your own? Use “Add pager” to get a device key instead.</p>
+</section>
+</div>
+<dialog class="bt-dialog" id="add-pager" aria-labelledby="add-pager-title"><form method="post" action="{% url 'pager-add' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">Pagers</span><h2 id="add-pager-title">Add pager</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">A pager that shows a pairing code doesn't need this: type its code on the Pagers page. Use this for a device you set up by hand. You get its key once, right after you add it.</p>
+<label class="bt-field"><span class="bt-lab">Name</span><input class="bt-input" name="name" maxlength="80" required autofocus placeholder="Kitchen pager"></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Add pager</button></div>
+</form></dialog>
+{% endblock %}

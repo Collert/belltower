@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}My tasks{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><span class="bt-eyebrow">{{ now|date:"l, F j" }}</span><h1 class="bt-h1">{{ greeting }}, {{ user|first_name }}</h1><p class="bt-meta">{{ summary }}</p></div>
+<div class="bt-seg white" role="group" aria-label="Group tasks"><a href="{% url 'my-tasks' %}" aria-pressed="{% if by == 'project' %}true{% else %}false{% endif %}">By project</a><a href="{% url 'my-tasks' %}?by=date" aria-pressed="{% if by == 'date' %}true{% else %}false{% endif %}">By date</a></div>
+</header>
+<div class="bt-phone-chips">{% if overdue %}<span class="bt-chip red big">{{ overdue }} overdue</span>{% endif %}<span class="bt-chip white big">{{ due_today }} today</span><span class="bt-chip white big">{{ later }} later</span></div>
+<div class="bt-cols">
+<div class="bt-col-main">
+{% for group in groups %}
+<section class="bt-card bt-tasks" aria-label="{{ group.name }}">
+<div class="bt-tasks-head"><div>{% if group.url %}<a href="{{ group.url }}" class="bt-h2" style="color:inherit">{{ group.name }}</a>{% else %}<h2 class="bt-h2">{{ group.name }}</h2>{% endif %}<span class="bt-count">{{ group.note }}</span></div>{% if group.url %}<a href="{{ group.url }}" class="bt-link" aria-label="Open {{ group.name }}">Open</a>{% endif %}</div>
+{% for task in group.tasks %}{% include 'tasks/_task_row.html' with where=True %}{% endfor %}
+</section>
+{% empty %}
+<section class="bt-card bt-pad"><h2 class="bt-h2">You're all caught up</h2><p class="bt-muted">Tasks assigned to you show up here, grouped by project.{% if is_organizer %} Open a project to hand some out.{% endif %}</p>
+{% if shared_lists %}<div class="bt-actions">{% for l in shared_lists %}<a class="bt-chip big" href="{% url 'list-detail' l.pk %}">{{ l.name }}</a>{% endfor %}</div>{% endif %}
+<div class="bt-actions"><a class="bt-soft" href="{% url 'projects' %}">{% icon 'folder' 16 %}See projects and lists</a></div></section>
+{% endfor %}
+</div>
+<aside class="bt-col-side">
+<section class="bt-card bt-pad"><h2 class="bt-h2">This week</h2>
+<div class="bt-stats"><div class="bt-stat{% if overdue %} red{% endif %}"><b>{{ overdue }}</b><span>Overdue</span></div><div class="bt-stat"><b>{{ due_today }}</b><span>Due today</span></div><div class="bt-stat"><b>{{ later }}</b><span>Later</span></div></div>
+<div class="bt-progress"><div class="bt-bar" role="progressbar" aria-valuenow="{{ done|pct:total }}" aria-valuemin="0" aria-valuemax="100" aria-label="Done this week"><span style="width:{{ done|pct:total }}%"></span></div><b>{{ done }} of {{ total }} done</b></div>
+</section>
+<section class="bt-card bt-pad"><h2 class="bt-h2">Your pager</h2>
+{% for pager in my_pagers %}
+<div class="bt-pagerline"><span class="bt-tile">{% icon 'pager' 20 1.8 %}</span><span class="bt-listrow-text"><b>{{ pager.name }}</b><span>{{ pager.follows_text }}</span></span>{% if pager.is_online %}<span class="bt-chip green">Online</span>{% else %}<span class="bt-chip">Offline</span>{% endif %}</div>
+{% empty %}
+<p class="bt-small bt-muted">No pager follows your tasks. A pager can show them and buzz when a new one comes in.</p>
+{% if is_organizer %}<a class="bt-soft bt-wide" href="{% url 'pagers' %}">{% icon 'pager' 16 %}Send my tasks to a pager</a>{% else %}<p class="bt-small bt-muted">Ask an admin or planner to set one up for you.</p>{% endif %}
+{% endfor %}
+</section>
+</aside>
+</div>
+{% endblock %}

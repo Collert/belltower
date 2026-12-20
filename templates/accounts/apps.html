@@ -1,0 +1,41 @@
+{% extends "base.html" %}{% load bt %}
+{% block title %}Connected apps{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><span class="bt-eyebrow">Bell Tower</span><h1 class="bt-h1">Connected apps</h1><p class="bt-meta">Other Hamlet apps send their tasks here. Bell Tower shows them next to the lists you make yourself.</p></div>
+<div class="bt-actions"><a class="bt-ghost" href="/api/">API docs</a><button class="bt-cta" data-open="new-key">{% icon 'key' 18 %}New API key</button></div>
+</header>
+<div class="bt-appgrid">
+{% for app in cards %}
+<section class="bt-card bt-appcard" aria-label="{{ app.name }}">
+<div class="bt-apphead"><span class="bt-applogo" style="background:{{ app.color }};color:#fff" aria-hidden="true">{{ app.short }}</span><div style="flex:1;min-width:0"><h2>{{ app.name }}</h2><span class="bt-small bt-muted">{{ app.host|default:"Not connected" }}</span></div>
+{% if app.connected %}<span class="bt-chip green">Connected</span>{% elif not app.ready %}<span class="bt-chip">Coming later</span>{% else %}<span class="bt-chip">Not connected</span>{% endif %}</div>
+{% if app.about %}<p class="bt-small bt-muted" style="line-height:1.5">{{ app.about }}</p>{% endif %}
+{% if app.connected %}
+<div class="bt-switches">{% for switch in app.switches %}<form method="post" action="{% url 'apps-action' 'toggle' %}" data-live>{% csrf_token %}<input type="hidden" name="app" value="{{ app.name }}"><input type="hidden" name="permission" value="{{ switch.key }}"><label for="sw-{{ forloop.parentloop.counter }}-{{ switch.key }}">{{ switch.label }}</label><input type="checkbox" class="bt-tog" id="sw-{{ forloop.parentloop.counter }}-{{ switch.key }}" name="on" value="1" data-autosubmit{% if switch.on %} checked{% endif %}></form>{% endfor %}</div>
+<div class="bt-subhead"><span class="bt-small bt-muted" style="font-weight:400">{{ app.projects|plural:"project" }} · last call {{ app.last_used|ago|lower }}</span>
+<form method="post" action="{% url 'apps-action' 'disconnect' %}" data-confirm="Disconnect {{ app.name }}? It stops sending tasks until it's connected again. What it already made stays.">{% csrf_token %}<input type="hidden" name="app" value="{{ app.name }}"><button class="bt-soft bt-danger">Disconnect</button></form></div>
+{% elif app.ready %}
+<p class="bt-note">{% icon 'plug' 18 %}<span>The connection starts in {{ app.name }}: open its settings, choose “Connect Bell Tower” and give it this address. You'll be asked to approve it here.<br><code class="bt-mono bt-xs" style="user-select:all">{{ well_known }}</code></span></p>
+{% else %}
+<p class="bt-note">{% icon 'plug' 18 %}<span>{{ app.name }} can't connect to Bell Tower yet. It will show up here when it can.</span></p>
+{% endif %}
+</section>
+{% endfor %}
+</div>
+<section class="bt-card bt-pad" aria-label="API keys"><h2 class="bt-h2">API keys</h2>
+<div class="bt-table">{% for key in keys %}<div class="bt-keyrow"><span class="bt-tile">{% icon 'key' 18 %}</span><span class="bt-listrow-text" style="flex:1 1 200px"><b>{{ key.name }}</b><span class="bt-mono">{{ key.masked }} · acts as {{ key.user|person }}</span></span><span class="what">{{ key.scope_text }}</span><span class="when">{% if key.last_used_at %}Used {{ key.last_used_at|ago|lower }}{% else %}Never used{% endif %}</span>
+<form method="post" action="{% url 'apps-action' 'revoke' %}" data-confirm="Revoke the key for {{ key.name }}? Whatever uses it stops working.">{% csrf_token %}<input type="hidden" name="key" value="{{ key.pk }}"><button class="bt-soft">Revoke</button></form></div>
+{% empty %}<p class="bt-small bt-muted">No keys yet. Connected apps get one when you approve them; “New API key” makes one for your own scripts.</p>{% endfor %}</div>
+</section>
+<section class="bt-card bt-pad" aria-label="Recent calls"><div class="bt-subhead"><h2 class="bt-h2">Recent calls</h2><span class="bt-small bt-muted" style="font-weight:400">Last 24 hours</span></div>
+<div class="bt-table bt-mono">{% for call in calls %}<div class="bt-call"><span>{{ call.method }}</span><span class="path">{{ call.path }}</span><span class="{% if call.status < 400 %}ok{% else %}bad{% endif %}">{{ call.status }}</span><span>{{ call.caller }}</span><span>{{ call.created_at|ago }}</span></div>
+{% empty %}<p class="bt-small bt-muted" style="font-family:Inter,sans-serif">No app or pager has called in the last 24 hours.</p>{% endfor %}</div>
+</section>
+<dialog class="bt-dialog" id="new-key" aria-labelledby="new-key-title"><form method="post" action="{% url 'apps-action' 'new-key' %}" class="bt-dialog-body">{% csrf_token %}
+<div class="bt-dialog-head"><div><span class="bt-eyebrow">Connected apps</span><h2 id="new-key-title">New API key</h2></div><button type="button" class="bt-x" data-close aria-label="Close">{% icon 'close' 18 %}</button></div>
+<p class="bt-small bt-muted">For a script or tool of your own. The key acts as you, and is shown once, right after you make it.</p>
+<label class="bt-field"><span class="bt-lab">What it's for</span><input class="bt-input" name="name" required maxlength="200" autofocus placeholder="Kitchen display"></label>
+<div class="bt-dialog-foot"><button type="button" class="bt-soft tall" data-close>Cancel</button><button class="bt-cta">Make key</button></div>
+</form></dialog>
+{% endblock %}

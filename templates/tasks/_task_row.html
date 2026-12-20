@@ -1,0 +1,7 @@
+{% load bt %}<div class="bt-row{% if task.completed %} done{% endif %}{% if current and task.pk == current.pk %} current{% endif %}">
+<form method="post" action="{% url 'task-action' task.pk 'toggle' %}" data-live>{% csrf_token %}<button class="bt-tick" aria-label="{% if task.completed %}Mark “{{ task.title }}” not done{% else %}Mark “{{ task.title }}” done{% endif %}">{% checkmark task.completed %}</button></form>
+<div class="bt-row-text"><a class="bt-title" href="{% url 'task-detail' task.pk %}">{{ task.title }}</a>
+<div class="bt-row-meta">{% if where %}<span class="bt-tag">{{ task.list.name }}{% if task.section %} · {{ task.section.name }}{% endif %}</span>{% endif %}{% if task.tag %}<span class="bt-tag">{{ task.tag }}</span>{% endif %}{% if task.sub_total %}<span class="bt-inline">{% icon 'subtasks' 14 %}{{ task.sub_done }}/{{ task.sub_total }} subtasks</span>{% endif %}{% if task.paged_at and not task.completed %}<span class="bt-inline bt-paged">{% icon 'pager' 14 %}Sent to pager</span>{% endif %}</div></div>
+{% if not task.completed %}{% due task %}{% endif %}
+{% if not where %}{% avatar task.assignee 28 %}{% endif %}
+</div>

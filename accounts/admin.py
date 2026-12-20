@@ -1,6 +1,8 @@
 from django.contrib import admin
 
-from .models import ApiKey, SsoIdentity
+from .models import ApiKey, Profile, SsoIdentity
+
+admin.site.register(Profile)
 
 
 @admin.register(SsoIdentity)

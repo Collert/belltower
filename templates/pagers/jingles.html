@@ -1,0 +1,37 @@
+{% extends "base.html" %}{% load static bt %}
+{% block title %}Jingles{% endblock %}
+{% block main %}
+<header class="bt-pagehead">
+<div class="bt-pagehead-text"><a class="bt-back" href="{% url 'pagers' %}">{% icon 'chevron-left' 16 %}Pagers</a><span class="bt-eyebrow">Pagers</span><h1 class="bt-h1">Jingles</h1><p class="bt-meta">Short tunes a pager's buzzer plays. Pick which one plays for what in each pager's settings.</p></div>
+<div class="bt-actions"><a class="bt-cta" href="?j=new">{% icon 'plus' 18 2.4 %}New jingle</a></div>
+</header>
+<div class="bt-cols">
+<nav class="bt-card bt-jlist" aria-label="Jingles">
+{% for j in jingles %}<a href="?j={{ j.pk }}"{% if j.pk == current.pk %} aria-current="page"{% endif %}><b>{{ j.name }}</b><span>{{ j.used }}</span></a>{% endfor %}
+{% if not current.pk %}<a href="?j=new" aria-current="page"><b>New jingle</b><span>Not saved yet</span></a>{% endif %}
+</nav>
+<form method="post" class="bt-card bt-pad" style="flex:3 1 520px;min-width:0" id="jingle-editor" data-steps="{{ steps_json }}" data-freqs="{{ freqs_json }}">{% csrf_token %}
+<input type="hidden" name="id" value="{{ current.pk|default:'' }}"><input type="hidden" name="steps" value="{{ steps_json }}">
+<div class="bt-subhead" style="flex-wrap:wrap;gap:12px">
+<label style="flex:1 1 220px"><span class="sr">Name</span><input class="bt-titlebox" style="width:100%" name="name" value="{{ current.name }}" maxlength="60" required></label>
+<span class="bt-small bt-muted" id="jingle-length" style="font-weight:400"></span>
+<div class="bt-seg" role="group" aria-label="Buzzer type to preview"><button type="button" data-buzzer="passive" aria-pressed="true">Passive · tones</button><button type="button" data-buzzer="active" aria-pressed="false">Active · beeps only</button></div>
+</div>
+<div class="bt-gridrows" id="jingle-grid" role="group" aria-label="Notes: 8 pitches by 16 steps">
+{% for row in rows %}<div class="bt-gridrow" data-row="{{ row.index }}"><span>{{ row.name }}</span>{% for cell in row.cells %}<button type="button" class="bt-step{% if cell.step|divisibleby:4 %} beat{% endif %}" data-row="{{ row.index }}" data-step="{{ cell.step }}" aria-pressed="{% if cell.on %}true{% else %}false{% endif %}" aria-label="{{ row.name }}, step {{ cell.step|add:1 }}"></button>{% endfor %}</div>{% endfor %}
+</div>
+<div class="bt-actions">
+<button type="button" class="bt-soft tall" id="jingle-play">{% icon 'play' 16 %}Play</button>
+<div class="bt-stepper" role="group" aria-label="Speed"><button type="button" data-step="-12" aria-label="Slower">−</button><input type="hidden" name="bpm" value="{{ current.bpm }}" min="60" max="240"><output data-unit="">{{ current.bpm }}</output><button type="button" data-step="12" aria-label="Faster">+</button></div><span class="bt-small bt-muted">beats a minute</span>
+<button type="button" class="bt-soft tall" id="jingle-clear">Clear</button>
+<span style="flex:1"></span>
+{% if current.pk %}<button class="bt-soft tall bt-danger" name="delete" value="1" formnovalidate onclick="return confirm('Delete this jingle?')">Delete</button>{% endif %}
+<button class="bt-cta">Save jingle</button>
+</div>
+<p class="bt-note">{% icon 'bolt' 18 %}<span>One note at a time: tapping a step replaces the note in that column. A passive buzzer plays the pitches; an active buzzer can only beep, so it keeps the rhythm and ignores the pitch.</span></p>
+<div class="bt-field"><span class="bt-lab">Sent to the pager</span><pre class="bt-pre bt-mono" id="jingle-payload">{{ payload }}</pre></div>
+<div class="bt-field"><span class="bt-lab">Tips</span><ul class="bt-small bt-muted" style="margin:0;padding-left:18px;line-height:1.7"><li>Keep it under two seconds so it doesn't get annoying in a busy room.</li><li>Rising notes sound like "something new"; repeated high notes sound urgent.</li><li>Leave a gap between repeats so it reads as a pattern, not a tone.</li></ul></div>
+</form>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'belltower/jingles.js' %}" defer></script>{% endblock %}

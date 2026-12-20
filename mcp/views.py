@@ -10,6 +10,7 @@ package name collides with this app's name.
 
 import json
 
+from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist
 from django.http import Http404
 from rest_framework import exceptions
@@ -25,12 +26,14 @@ from accounts.authentication import BearerTokenAuthentication
 from .tools import TOOLS
 
 SUPPORTED_PROTOCOL_VERSIONS = ('2025-11-25', '2025-06-18', '2025-03-26')
-SERVER_INFO = {'name': 'belltower', 'title': 'Belltower', 'version': '0.1.0'}
+SERVER_INFO = {'name': 'belltower', 'title': 'Bell Tower', 'version': settings.VERSION}
 INSTRUCTIONS = (
-    'Belltower is a simple shared to-do system for events: lists contain tasks, tasks can have '
-    'subtasks, an optional expiration time and an assignee. Use list_lists to find list ids before working '
-    'with tasks. In lists where you are an admin (is_admin) you can add, edit, assign and delete tasks; in '
-    'other lists you can complete tasks and take them on yourself with take_task.'
+    'Bell Tower is a shared to-do system for events. A project groups the lists for one event or job; a list '
+    'can also stand on its own. Lists can be split into sections (stages), and hold tasks with an assignee, a '
+    'due time (due_at), notes, a tag, subtasks and comments. Use list_projects and list_lists to find ids '
+    'before working with tasks. In lists where you are an admin (is_admin) you can add, edit, assign and delete '
+    'tasks; in other lists you can complete tasks and take them on yourself with take_task. Admins and '
+    'planners can manage every project and list.'
 )
 
 PARSE_ERROR, INVALID_REQUEST, METHOD_NOT_FOUND, INVALID_PARAMS = -32700, -32600, -32601, -32602
